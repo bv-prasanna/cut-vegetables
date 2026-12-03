@@ -10,7 +10,7 @@ type Env={Variables:{userId:string;organizationId:string;roles:Role[]}};
 const uuid=z.string().uuid();
 const categories=['QUALITY','SHORTAGE','WRONG_ITEM','LATE_DELIVERY','PACKAGING','BILLING','RETURN_REQUEST','OTHER'] as const;
 const createSchema=z.object({orderId:uuid,category:z.enum(categories),description:z.string().trim().min(10).max(4000),requestedResolution:z.string().trim().max(1000).optional(),event:geoEventSchema});
-const updateSchema=z.object({state:z.enum(['IN_REVIEW','WAITING_CUSTOMER','RESOLVED','REJECTED','CLOSED']),resolutionNote:z.string().trim().max(2000).optional(),resolutionType:z.enum(['RESUPPLY','REPLACEMENT','CREDIT_NOTE','REFUND','NO_ACTION']).optional()});
+const updateSchema=z.object({state:z.enum(['IN_REVIEW','WAITING_CUSTOMER','RESOLVED','REJECTED','CLOSED']),resolutionNote:z.string().trim().max(2000).optional(),resolutionType:z.enum(['RESUPPLY','REPLACEMENT','CREDIT_NOTE','REFUND','NO_ACTION']).optional(),fulfilmentItems:z.array(z.object({variantId:uuid,grams:z.number().int().positive().max(1_000_000_000)})).min(1).max(100).optional()});
 export function createSupportRoutes(pool:Pool){
  const app=new Hono<Env>();
  app.onError((err,c)=>{const e=respondError(err);if(e.status===500)console.error('Support API failed',err);return c.json({error:e.message},e.status);});
@@ -21,7 +21,10 @@ export function createSupportRoutes(pool:Pool){
   const customer=roles.some(r=>r==='CUSTOMER_ADMIN'||r==='CUSTOMER_BUYER'||r==='CUSTOMER_VIEWER');
   const q=customer
    ? await pool.query('SELECT id,case_number,order_id,category,description,requested_resolution,state,resolution_note,created_at,updated_at FROM support_cases WHERE buyer_organization_id=$1 ORDER BY created_at DESC LIMIT 100',[org])
-   : await pool.query('SELECT id,case_number,order_id,buyer_organization_id,kitchen_id,category,description,requested_resolution,state,resolution_note,created_at,updated_at FROM support_cases WHERE producer_organization_id=$1 ORDER BY created_at DESC LIMIT 200',[org]);
+   : await pool.query(`SELECT sc.id,sc.case_number,sc.order_id,sc.buyer_organization_id,sc.kitchen_id,sc.category,sc.description,sc.requested_resolution,sc.state,sc.resolution_note,sc.resolution_type,sc.created_at,sc.updated_at,
+   COALESCE((SELECT jsonb_agg(jsonb_build_object('variant_id',oi.variant_id,'grams',oi.grams,'sku',pv.sku,'vegetable',v.name,'preparation',pv.method_code) ORDER BY v.name,pv.sku)
+    FROM order_items oi JOIN product_variants pv ON pv.id=oi.variant_id JOIN vegetables v ON v.id=pv.vegetable_id WHERE oi.order_id=sc.order_id),'[]'::jsonb) AS order_items
+   FROM support_cases sc WHERE sc.producer_organization_id=$1 ORDER BY sc.created_at DESC LIMIT 200`,[org]);
   return c.json(q.rows);
  });
  app.post('/support/cases',async c=>{
@@ -53,7 +56,7 @@ export function createSupportRoutes(pool:Pool){
   if(!id.success)throw new BusinessFailure(400,'Invalid support case ID');
   const body=updateSchema.safeParse(await c.req.json().catch(()=>null));
   if(!body.success)throw new BusinessFailure(400,'Invalid support case update');
-  const org=c.get('organizationId'),{state,resolutionNote,resolutionType}=body.data;
+  const org=c.get('organizationId'),{state,resolutionNote,resolutionType,fulfilmentItems}=body.data;
   const result=await inTransaction(pool,async tx=>{
    const current=await tx.query<{id:string;state:string;buyer_organization_id:string}>('SELECT id,state,buyer_organization_id FROM support_cases WHERE id=$1 AND producer_organization_id=$2 FOR UPDATE',[id.data,org]);
    if(!current.rowCount)throw new BusinessFailure(404,'Support case not found');
@@ -62,13 +65,23 @@ export function createSupportRoutes(pool:Pool){
    const terminal=['RESOLVED','REJECTED','CLOSED'].includes(state);
    const q=await tx.query('UPDATE support_cases SET state=$3,resolution_note=COALESCE($4,resolution_note),assigned_to=COALESCE(assigned_to,$5),resolved_by=CASE WHEN $6 THEN $5 ELSE resolved_by END,resolved_at=CASE WHEN $6 THEN now() ELSE resolved_at END,resolution_type=COALESCE($7,resolution_type),updated_at=now() WHERE id=$1 AND producer_organization_id=$2 RETURNING id,case_number,order_id,state,resolution_note,resolution_type,updated_at',[id.data,org,state,resolutionNote??null,c.get('userId'),terminal,resolutionType??null]);
    if(state==='RESOLVED'&&(resolutionType==='RESUPPLY'||resolutionType==='REPLACEMENT')){
-    const lines=await tx.query(`SELECT oi.variant_id,oi.grams,pv.sku,v.name AS vegetable,pv.method_code AS preparation
+    if(!fulfilmentItems?.length)throw new BusinessFailure(422,'Select the exact affected order items and quantities before approving a resupply or replacement');
+    const lines=await tx.query<{variant_id:string;grams:number;sku:string;vegetable:string;preparation:string}>(`SELECT oi.variant_id,oi.grams,pv.sku,v.name AS vegetable,pv.method_code AS preparation
      FROM order_items oi JOIN product_variants pv ON pv.id=oi.variant_id JOIN vegetables v ON v.id=pv.vegetable_id
      WHERE oi.order_id=$1 ORDER BY v.name,pv.sku`,[q.rows[0].order_id]);
     if(!lines.rowCount)throw new BusinessFailure(409,'The original order has no item lines to prepare a resupply or replacement');
+    const seen=new Set<string>();
+    const selected=fulfilmentItems.map(item=>{
+     if(seen.has(item.variantId))throw new BusinessFailure(422,'Each order item can be selected only once');
+     seen.add(item.variantId);
+     const original=lines.rows.find(line=>line.variant_id===item.variantId);
+     if(!original)throw new BusinessFailure(422,'A selected item does not belong to the original order');
+     if(item.grams>Number(original.grams))throw new BusinessFailure(422,'A replacement or resupply quantity cannot exceed the original ordered quantity');
+     return {...original,grams:item.grams};
+    });
     await tx.query(`INSERT INTO support_fulfilment_actions(support_case_id,buyer_organization_id,producer_organization_id,order_id,action_type,item_snapshot,created_by)
      VALUES($1,$2,$3,$4,$5,$6::jsonb,$7) ON CONFLICT(support_case_id) DO NOTHING`,
-     [id.data,current.rows[0].buyer_organization_id,org,q.rows[0].order_id,resolutionType,JSON.stringify(lines.rows),c.get('userId')]);
+     [id.data,current.rows[0].buyer_organization_id,org,q.rows[0].order_id,resolutionType,JSON.stringify(selected),c.get('userId')]);
     await notifyOrganization(tx,org,['SUPERADMIN','ADMIN','SALES'],'SUPPORT','Resupply / replacement task created','An approved support case now requires fulfilment. Assign operations and record completion.','SUPPORT_FULFILMENT',id.data,'SUPPORT_FULFILMENT_CREATED:'+id.data,{caseId:id.data,actionType:resolutionType});
    }
    await recordEvent(tx,org,c.get('userId'),systemEvent('SUPPORT_CASE_'+state,'SUPPORT_CASE',id.data),'SUPPORT_CASE_'+state,'SUPPORT_CASE',id.data);
