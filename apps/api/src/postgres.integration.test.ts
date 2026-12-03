@@ -549,8 +549,19 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   },customerToken);
   expect(replacementCase.status).toBe(201);
   const replacementBody=await replacementCase.json() as {id:string};
-  const approvedReplacement=await request('/v1/support/cases/'+replacementBody.id,'PATCH',{
+  const missingAffectedItems=await request('/v1/support/cases/'+replacementBody.id,'PATCH',{
    state:'RESOLVED',resolutionNote:'Replacement approved after confirming wrong item.',resolutionType:'REPLACEMENT'
+  });
+  expect(missingAffectedItems.status).toBe(422);
+  const excessiveAffectedItems=await request('/v1/support/cases/'+replacementBody.id,'PATCH',{
+   state:'RESOLVED',resolutionNote:'Replacement approved after confirming wrong item.',resolutionType:'REPLACEMENT',
+   fulfilmentItems:[{variantId,grams:grams+1}]
+  });
+  expect(excessiveAffectedItems.status).toBe(422);
+  const replacementGrams=Math.max(1,Math.floor(grams/2));
+  const approvedReplacement=await request('/v1/support/cases/'+replacementBody.id,'PATCH',{
+   state:'RESOLVED',resolutionNote:'Replacement approved after confirming wrong item.',resolutionType:'REPLACEMENT',
+   fulfilmentItems:[{variantId,grams:replacementGrams}]
   });
   expect(approvedReplacement.status).toBe(200);
   const fulfilmentQueue=await request('/v1/support/fulfilment');
@@ -558,7 +569,8 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   const tasks=await fulfilmentQueue.json() as {id:string;support_case_id:string;status:string;action_type:string;item_snapshot:{variant_id:string;grams:number}[]}[];
   const task=tasks.find(x=>x.support_case_id===replacementBody.id);
   expect(task).toMatchObject({status:'PENDING',action_type:'REPLACEMENT'});
-  expect(task?.item_snapshot.some(x=>x.variant_id===variantId&&x.grams===grams)).toBe(true);
+  expect(task?.item_snapshot).toHaveLength(1);
+  expect(task?.item_snapshot.some(x=>x.variant_id===variantId&&x.grams===replacementGrams)).toBe(true);
   const customerCannotViewFulfilment=await request('/v1/support/fulfilment','GET',undefined,customerToken);
   expect(customerCannotViewFulfilment.status).toBe(403);
   const started=await request('/v1/support/fulfilment/'+task!.id,'PATCH',{status:'IN_PROGRESS'});
