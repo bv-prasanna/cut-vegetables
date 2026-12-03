@@ -29,9 +29,9 @@ describe('secure consolidated production board',()=>{
  it('loads authenticated daily SKU totals and displays each delivery-slot allocation',async()=>{
   render(<SecureOperations {...props} tab="Cutting" roles={['OPERATOR']}/>);
   expect(await screen.findByText('POT-DIC-10')).toBeTruthy();
-  expect(screen.getByText((_,element)=>element?.textContent?.replace(/\\s+/g,' ').trim()==='Potato · DICED · 10 mm')).toBeTruthy();
-  expect(screen.getByText((_,element)=>element?.textContent?.replace(/\\s+/g,' ').trim()==='05:00–08:00: 7 kg (2 orders)')).toBeTruthy();
-  expect(screen.getByText((_,element)=>element?.textContent?.replace(/\\s+/g,' ').trim()==='14:00–17:00: 5 kg (1 orders)')).toBeTruthy();
+  expect(screen.getByText((_,element)=>element?.textContent?.replace(/\s+/g,' ').trim()==='Potato · DICED · 10 mm')).toBeTruthy();
+  expect(screen.getByText((_,element)=>element?.textContent?.replace(/\s+/g,' ').trim()==='05:00–08:00: 7 kg (2 orders)')).toBeTruthy();
+  expect(screen.getByText((_,element)=>element?.textContent?.replace(/\s+/g,' ').trim()==='14:00–17:00: 5 kg (1 orders)')).toBeTruthy();
   expect(apiRequestMock).toHaveBeenCalledWith('/api','/v1/ops/production-summary?date=2026-12-04',{token:'test-token'});
  });
  it('does not request the production summary for a role without production-read permission',()=>{
