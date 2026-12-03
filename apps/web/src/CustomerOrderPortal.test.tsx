@@ -10,7 +10,7 @@ describe('customer ordering portal access and empty states',()=>{
   expect(html).toContain('Recurring supply');
   expect(html).toContain('Orders &amp; schedules');
   expect(html).toContain('Your role permits viewing orders but not creating or changing them.');
-  expect(html).toContain('role="alert"')===false;
+  expect(html).not.toContain('role="alert"');
  });
  it('renders product availability and order totals without inventing a catalogue',()=>{
   const html=renderToStaticMarkup(<CustomerOrderPortal token="test-token" base="/api" roles={['CUSTOMER_BUYER']} onLogout={()=>{}}/>);

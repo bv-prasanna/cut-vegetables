@@ -9,6 +9,6 @@ describe('finance workspace disclosure and loading UI',()=>{
   expect(html).toContain('Reconcile delivered orders, record receipts and track outstanding balances.');
   for(const label of ['Invoiced value','Outstanding','Receipts recorded','Approved credits','Receivables ageing'])expect(html).toContain(label);
   expect(html).toContain('Loading receivables ageing…');
-  expect(html).toContain('role="alert"')===false;
+  expect(html).not.toContain('role="alert"');
  });
 });
