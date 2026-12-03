@@ -349,7 +349,7 @@ test('finance workspace shows a safe retry message when a data panel is unavaila
 });
 
 test('support workspace shows a permission-specific message without leaking server details',async({page})=>{
- await mockApi(page,['CUSTOMER_BUYER']);
+ await mockApi(page,['SALES']);
  await page.route('**/api/v1/support/fulfilment',route=>route.fulfill({
   status:403,contentType:'application/json',
   body:JSON.stringify({error:'permission denied: producer_org_id internal SQL policy'})
