@@ -52,7 +52,7 @@ export default function FinanceAdmin({base,token,onSessionExpired}:{base:string;
    <article><span>Receipts recorded</span><strong>{money(Number(summary?.receipts.received_paise||0))}</strong><small>{summary?.receipts.receipt_count||0} receipts</small></article>
    <article><span>Approved credits</span><strong>{money(Number(summary?.credits.approved_credit_paise||0))}</strong><small>Credit-note ledger</small></article>
   </div>
-  <section className="fp-finance-panel fp-finance-wide fp-finance-aging"><header><div><h3>Receivables ageing</h3><p>Outstanding invoice balances grouped by age from invoice date · as of {aging?.asOf||'—'}</p></div><span>{aging?.rows.length||0} customer bands</span></header>
+  <section className="fp-finance-panel fp-finance-wide fp-finance-aging"><header><div><h3>Receivables ageing</h3><p>Outstanding balances grouped by contractual due date · as of {aging?.asOf||'—'}</p></div><span>{aging?.rows.length||0} customer bands</span></header>
    <div className="fp-finance-aging-total"><span>Total outstanding</span><strong>{money(aging?.totalOutstandingPaise||0)}</strong></div>
    <p className="fp-finance-aging-note">{aging?.basis||'Loading receivables ageing…'}</p>
    <div className="fp-finance-table-wrap"><table><thead><tr><th>Age</th><th>Customer</th><th>Invoices</th><th>Outstanding</th></tr></thead><tbody>

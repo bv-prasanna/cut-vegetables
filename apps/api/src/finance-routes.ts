@@ -74,16 +74,19 @@ export function createFinanceRoutes(pool:Pool){
   const q=await pool.query(`
    WITH invoice_balances AS (
     SELECT i.id,i.invoice_number,i.buyer_organization_id,b.name AS buyer_name,i.created_at::date AS invoice_date,
+     (i.created_at::date+COALESCE(cc.payment_terms_days,0)) AS due_date,
      GREATEST(i.total_paise-COALESCE(p.paid_paise,0)-COALESCE(cr.credited_paise,0),0)::bigint AS outstanding_paise,
-     GREATEST(CURRENT_DATE-i.created_at::date,0)::int AS age_days
+     (CURRENT_DATE-(i.created_at::date+COALESCE(cc.payment_terms_days,0)))::int AS days_past_due
     FROM finance_invoices i
+    JOIN orders o ON o.id=i.order_id
+    LEFT JOIN customer_contracts cc ON cc.id=o.contract_id
     JOIN organizations b ON b.id=i.buyer_organization_id
     LEFT JOIN LATERAL(SELECT sum(a.amount_paise) AS paid_paise FROM finance_allocations a WHERE a.invoice_id=i.id) p ON true
     LEFT JOIN LATERAL(SELECT sum(cn.amount_paise) AS credited_paise FROM finance_credit_notes cn WHERE cn.invoice_id=i.id AND cn.status='APPROVED') cr ON true
     WHERE i.producer_organization_id=$1 AND i.status<>'VOID'
    ), aged AS (
-    SELECT *,CASE WHEN age_days<=30 THEN '0-30 days' WHEN age_days<=60 THEN '31-60 days' WHEN age_days<=90 THEN '61-90 days' ELSE 'Over 90 days' END AS age_bucket,
-     CASE WHEN age_days<=30 THEN 1 WHEN age_days<=60 THEN 2 WHEN age_days<=90 THEN 3 ELSE 4 END AS bucket_order
+    SELECT *,CASE WHEN days_past_due<=0 THEN 'Not due' WHEN days_past_due<=30 THEN '1-30 days' WHEN days_past_due<=60 THEN '31-60 days' WHEN days_past_due<=90 THEN '61-90 days' ELSE 'Over 90 days' END AS age_bucket,
+     CASE WHEN days_past_due<=0 THEN 0 WHEN days_past_due<=30 THEN 1 WHEN days_past_due<=60 THEN 2 WHEN days_past_due<=90 THEN 3 ELSE 4 END AS bucket_order
     FROM invoice_balances WHERE outstanding_paise>0
    )
    SELECT buyer_organization_id,buyer_name,age_bucket,count(*)::int AS invoice_count,
@@ -92,7 +95,7 @@ export function createFinanceRoutes(pool:Pool){
    ORDER BY bucket_order,buyer_name
   `,[c.get('organizationId')]);
   const rows=q.rows.map((row:any)=>({...row,outstanding_paise:Number(row.outstanding_paise)}));
-  return c.json({asOf:new Date().toISOString().slice(0,10),basis:'Invoice date; outstanding excludes allocated receipts and approved credit notes',rows,
+  return c.json({asOf:new Date().toISOString().slice(0,10),basis:'Due-date ageing uses each order contract payment term (0 days when no contract applies); outstanding excludes allocated receipts and approved credit notes',rows,
    totalOutstandingPaise:rows.reduce((sum:any,row:any)=>sum+row.outstanding_paise,0),currency:'INR'});
  });
  app.get('/finance/ready-orders',async c=>{

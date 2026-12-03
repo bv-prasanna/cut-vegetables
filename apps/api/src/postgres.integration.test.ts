@@ -633,6 +633,7 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   expect(agingBody.rows.some(row=>row.buyer_organization_id===customerOrg&&row.outstanding_paise===Number(invoice.total_paise))).toBe(true);
   expect(agingBody.totalOutstandingPaise).toBeGreaterThanOrEqual(Number(invoice.total_paise));
   expect(agingBody.basis).toContain('approved credit notes');
+  expect(agingBody.rows.some(row=>row.buyer_organization_id===customerOrg&&row.age_bucket==='Not due')).toBe(true);
 
   const receipt=await request('/v1/finance/receipts','POST',{
    buyerOrganizationId:customerOrg,amountPaise:1000,paymentMethod:'UPI',reference:'CI-UPI-RECEIPT-001',
