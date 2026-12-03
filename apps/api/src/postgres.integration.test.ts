@@ -540,8 +540,36 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   expect(persisted.rows[0].state).toBe('RESOLVED');
   expect(persisted.rows[0].resolved_by).toBeTruthy();
   expect(persisted.rows[0].resolved_at).toBeTruthy();
- });
 
+  const replacementCase=await request('/v1/support/cases','POST',{
+   orderId,category:'WRONG_ITEM',description:'The delivered pack contains a different vegetable than the order.',
+   requestedResolution:'Please replace the incorrect item.',
+   event:{eventType:'SUPPORT_CASE_CREATED',subjectType:'SUPPORT_CASE',subjectId:'pending',
+    location:{source:'UNAVAILABLE',unavailableReason:'CI has no device GPS',consentStatus:'NOT_REQUESTED'},details:{client:'freshprep-ci-support'}}
+  },customerToken);
+  expect(replacementCase.status).toBe(201);
+  const replacementBody=await replacementCase.json() as {id:string};
+  const approvedReplacement=await request('/v1/support/cases/'+replacementBody.id,'PATCH',{
+   state:'RESOLVED',resolutionNote:'Replacement approved after confirming wrong item.',resolutionType:'REPLACEMENT'
+  });
+  expect(approvedReplacement.status).toBe(200);
+  const fulfilmentQueue=await request('/v1/support/fulfilment');
+  expect(fulfilmentQueue.status).toBe(200);
+  const tasks=await fulfilmentQueue.json() as {id:string;support_case_id:string;status:string;action_type:string;item_snapshot:{variant_id:string;grams:number}[]}[];
+  const task=tasks.find(x=>x.support_case_id===replacementBody.id);
+  expect(task).toMatchObject({status:'PENDING',action_type:'REPLACEMENT'});
+  expect(task?.item_snapshot.some(x=>x.variant_id===variantId&&x.grams===grams)).toBe(true);
+  const customerCannotViewFulfilment=await request('/v1/support/fulfilment','GET',undefined,customerToken);
+  expect(customerCannotViewFulfilment.status).toBe(403);
+  const started=await request('/v1/support/fulfilment/'+task!.id,'PATCH',{status:'IN_PROGRESS'});
+  expect(started.status).toBe(200);
+  const completed=await request('/v1/support/fulfilment/'+task!.id,'PATCH',{status:'COMPLETED',completionNote:'Replacement packed and handed to dispatch run CI-REPLACE-01.'});
+  expect(completed.status).toBe(200);
+  expect(await completed.json()).toMatchObject({status:'COMPLETED',action_type:'REPLACEMENT'});
+  const cannotCompleteAgain=await request('/v1/support/fulfilment/'+task!.id,'PATCH',{status:'COMPLETED',completionNote:'Duplicate completion'});
+  expect(cannotCompleteAgain.status).toBe(409);
+ });
+ 
  it('creates provisional invoices and enforces receipt allocation and credit-note limits',async()=>{
   expect(financeToken).toBeTruthy();
   const walletBefore=await request('/v1/loyalty/me?kitchenId='+kitchenId,'GET',undefined,customerToken);
