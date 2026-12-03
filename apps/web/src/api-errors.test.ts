@@ -22,6 +22,15 @@ describe('customer-safe status and error contract',()=>{
    expect(error.message).not.toContain(detail);
   }
  });
+ it('rejects unsafe, multiline, markup and oversized backend details',()=>{
+  for(const detail of ['<script>alert(1)</script>','First line\nSELECT * FROM users','x'.repeat(171)]){
+   expect(messageForStatus(422,detail).message).toBe('Some details are invalid or this action is not allowed in its current state.');
+  }
+ });
+ it('uses a safe generic message for unknown client and server statuses',()=>{
+  expect(messageForStatus(418,'teapot').message).toContain('request could not be completed');
+  expect(messageForStatus(599,'backend secret').message).toContain('temporarily unavailable');
+ });
  it('allows short actionable business validation messages',()=>{
   expect(messageForStatus(422,'Slot cutoff reached').message).toBe('Slot cutoff reached');
   expect(messageForStatus(409,'Slot full').message).toBe('Slot full');

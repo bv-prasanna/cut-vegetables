@@ -46,7 +46,7 @@ export default function SupportAdmin({base,token,canResolve,onSessionExpired}:Pr
   finally{setBusy('');}
  }
  const filtered=cases.filter(x=>filter==='ALL'||x.state===filter);
- return <section className="fp-secure-card fp-support-admin">
+ return <section className="fp-secure-card fp-support-admin" aria-busy={loading}>
   <div className="fp-ops-heading"><div><span className="fp-secure-kicker">CUSTOMER CARE</span><h3>Complaints, shortages & returns</h3><p>Supplier-side case queue. Buyer and producer access is enforced by the API; every decision is audited.</p></div><button type="button" onClick={()=>void load()} disabled={loading||!!busy}>{loading?'Loading…':'Refresh cases'}</button></div>
   {error&&<p role="alert" className="fp-error">{error}</p>}{notice&&<p role="status" className="fp-notice">{notice}</p>}
   <div className="fp-support-filters"><label>Case status<select value={filter} onChange={e=>setFilter(e.target.value)}>{['OPEN','IN_REVIEW','WAITING_CUSTOMER','RESOLVED','REJECTED','CLOSED','ALL'].map(s=><option key={s} value={s}>{s.replaceAll('_',' ')}</option>)}</select></label><span>{filtered.length} case{filtered.length===1?'':'s'}</span></div>
@@ -62,7 +62,7 @@ export default function SupportAdmin({base,token,canResolve,onSessionExpired}:Pr
      <button disabled={!!busy} className="secondary" onClick={()=>void updateFulfilment(task,'CANCELLED')}>Cancel task</button>
     </div>}
    </article>)}
-   {!fulfilment.length&&<p>No approved resupply or replacement tasks.</p>}
+   {!fulfilment.length&&<p>{loading?'Loading fulfilment tasks…':'No approved resupply or replacement tasks.'}</p>}
   </section>}
   <div className="fp-support-case-list">{filtered.map(item=><article key={item.id}>
    <header><div><strong>Case #{item.case_number} · {item.category.replaceAll('_',' ')}</strong><small>Order {item.order_id.slice(0,12)} · {new Date(item.created_at).toLocaleString('en-IN')}</small></div><span className={'fp-support-state state-'+item.state.toLowerCase()}>{item.state.replaceAll('_',' ')}</span></header>
@@ -83,6 +83,6 @@ export default function SupportAdmin({base,token,canResolve,onSessionExpired}:Pr
      <button disabled={!!busy} onClick={()=>void update(item,'RESOLVED')}>Resolve</button>
      <button disabled={!!busy} className="secondary" onClick={()=>void update(item,'REJECTED')}>Reject</button></div>
    </div>}
-  </article>)}{!filtered.length&&<div className="fp-emptystate"><strong>{loading?'Loading cases…':'No cases in this view'}</strong><p>New customer complaints and return requests will appear here.</p></div>}</div>
+  </article>)}{!filtered.length&&<div className="fp-emptystate"><strong>{loading?'Loading cases…':'No cases in this view'}</strong><p>{loading?'Please wait while the support queue is refreshed.':'New customer complaints and return requests will appear here.'}</p></div>}</div>
  </section>;
 }

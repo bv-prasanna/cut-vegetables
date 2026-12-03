@@ -43,7 +43,7 @@ export default function FinanceAdmin({base,token,onSessionExpired}:{base:string;
  async function createRefund(e:React.FormEvent){e.preventDefault();const candidate=refundCandidates.find(x=>x.support_case_id===refundCaseId);if(!candidate||!refundAmount||Number(refundAmount)<=0||refundReason.trim().length<5){setError('Select a resolved refund case, amount and reason.');return;}await action(()=>call('/v1/finance/refunds','POST',{invoiceId:candidate.invoice_id,supportCaseId:candidate.support_case_id,amountPaise:Math.round(Number(refundAmount)*100),method:refundMethod,reason:refundReason.trim(),idempotencyKey:'refund-'+Date.now()+'-'+Math.random().toString(36).slice(2)}),'Refund request created. Finance approval and external settlement reference are still required.');setRefundAmount('');setRefundReason('');}
  async function updateRefund(id:string,status:'APPROVED'|'PROCESSING'|'REFUNDED'){if(status==='REFUNDED'&&refundReference.trim().length<4){setError('Enter the external bank or gateway reference first.');return;}await action(()=>call('/v1/finance/refunds/'+id,'PATCH',{status,externalReference:status==='REFUNDED'?refundReference.trim():undefined}),'Refund status updated.');if(status==='REFUNDED')setRefundReference('');}
  async function createCredit(e:React.FormEvent){e.preventDefault();if(!selectedInvoice||!creditAmount||creditReason.trim().length<5){setError('Choose an invoice, amount and reason (at least 5 characters).');return;}await action(async()=>{const note=await call<{id:string}>('/v1/finance/invoices/'+selectedInvoice+'/credit-notes','POST',{amountPaise:Math.round(Number(creditAmount)*100),reason:creditReason.trim()});await call('/v1/finance/credit-notes/'+note.id+'/approve','PATCH',{});},'Credit note approved and recorded in the audit ledger.');setCreditAmount('');setCreditReason('');}
- return <section className="fp-finance">
+ return <section className="fp-finance" aria-busy={busy}>
   <div className="fp-finance-heading"><div><span className="fp-finance-kicker">FINANCE CONTROL</span><h2>Invoices, collections & credits</h2><p>Reconcile delivered orders, record receipts and track outstanding balances.</p></div><button type="button" onClick={()=>void action(refresh,'Finance data refreshed.')} disabled={busy}>↻ Refresh</button></div>
   {error&&<p className="fp-finance-error" role="alert">{error}</p>}{message&&<p className="fp-finance-notice" role="status">{message}</p>}
   <div className="fp-finance-metrics">
@@ -57,7 +57,7 @@ export default function FinanceAdmin({base,token,onSessionExpired}:{base:string;
    <p className="fp-finance-aging-note">{aging?.basis||'Loading receivables ageing…'}</p>
    <div className="fp-finance-table-wrap"><table><thead><tr><th>Age</th><th>Customer</th><th>Invoices</th><th>Outstanding</th></tr></thead><tbody>
     {aging?.rows.map((row,index)=><tr key={row.buyer_organization_id+'-'+row.age_bucket+'-'+index}><td><span className="fp-finance-status">{row.age_bucket}</span></td><td>{row.buyer_name}</td><td>{row.invoice_count}</td><td>{money(row.outstanding_paise)}</td></tr>)}
-    {!aging?.rows.length&&<tr><td colSpan={4}>No outstanding invoice balances. Fully settled accounts are excluded.</td></tr>}
+    {!aging?.rows.length&&<tr><td colSpan={4}>{busy?'Loading receivables ageing…':'No outstanding invoice balances. Fully settled accounts are excluded.'}</td></tr>}
    </tbody></table></div>
   </section>
   <div className="fp-finance-alert"><strong>Tax control:</strong> GST tax-invoice issuing is disabled until the business tax profile and accounting policy are formally approved. Documents created here are clearly marked provisional; no tax rate is assumed.</div>
@@ -79,7 +79,7 @@ export default function FinanceAdmin({base,token,onSessionExpired}:{base:string;
   <section className="fp-finance-panel fp-finance-wide"><header><div><h3>Invoice register</h3><p>Order-linked provisional documents and collection status.</p></div><span>{invoices.length} records</span></header>
    <div className="fp-finance-table-wrap"><table><thead><tr><th>Document</th><th>Customer</th><th>Order</th><th>Status</th><th>Total</th><th>Paid</th><th>Credits</th><th>Balance</th></tr></thead><tbody>
     {invoices.map(i=><tr key={i.id}><td>#{i.invoice_number}<small>{new Date(i.created_at).toLocaleDateString('en-IN')}</small></td><td>{i.buyer_name||i.buyer_organization_id.slice(0,8)}</td><td>{i.order_id.slice(0,8)}</td><td><span className="fp-finance-status">{i.status}</span><small>{i.tax_policy_status.replaceAll('_',' ')}</small></td><td>{money(i.total_paise)}</td><td>{money(i.paid_paise)}</td><td>{money(i.credited_paise)}</td><td>{money(Number(i.total_paise)-Number(i.paid_paise)-Number(i.credited_paise))}</td></tr>)}
-    {!invoices.length&&<tr><td colSpan={8}>No invoices recorded yet.</td></tr>}
+    {!invoices.length&&<tr><td colSpan={8}>{busy?'Loading invoice register…':'No invoices recorded yet.'}</td></tr>}
    </tbody></table></div>
   </section>
   <section className="fp-finance-panel fp-finance-credit"><header><div><h3>Credit note</h3><p>Prepare and approve a traceable credit against an invoice.</p></div></header>
