@@ -29,7 +29,7 @@ describe('customer-safe status and error contract',()=>{
  });
  it('uses a safe generic message for unknown client and server statuses',()=>{
   expect(messageForStatus(418,'teapot').message).toContain('request could not be completed');
-  expect(messageForStatus(599,'backend secret').message).toContain('temporarily unavailable');
+  expect(messageForStatus(599,'backend secret').message).toContain('could not complete your request');
  });
  it('allows short actionable business validation messages',()=>{
   expect(messageForStatus(422,'Slot cutoff reached').message).toBe('Slot cutoff reached');
