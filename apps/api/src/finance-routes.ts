@@ -23,20 +23,19 @@ export function createFinanceRoutes(pool:Pool){
  app.onError((err,c)=>{const e=respondError(err);if(e.status===500)console.error('Finance API failed',err);return c.json({error:e.message},e.status);});
  app.get('/finance/statements/me',async c=>{
   requirePermission(c.get('roles'),'invoices:read');
-  return statement(c,c.get('organizationId'),'buyer_organization_id');
+  return statement(c,c.get('organizationId'));
  });
  app.get('/finance/statements/:buyerOrganizationId',async c=>{
   requirePermission(c.get('roles'),'finance:read');
   const buyerId=idParam(c,'buyerOrganizationId');
-  return statement(c,buyerId,'buyer_organization_id');
+  return statement(c,buyerId);
  });
- async function statement(c:any,buyerId:string,scope:'buyer_organization_id'){
+ async function statement(c:any,buyerId:string){
   const roles=c.get('roles'),customer=roles.some((r:Role)=>r==='CUSTOMER_ADMIN'||r==='CUSTOMER_BUYER'||r==='CUSTOMER_VIEWER');
   if(customer&&buyerId!==c.get('organizationId'))throw new BusinessFailure(404,'Customer account not found');
   const from=c.req.query('from'),to=c.req.query('to');
   if((from&&!date.safeParse(from).success)||(to&&!date.safeParse(to).success)||(from&&to&&from>to))throw new BusinessFailure(400,'Use a valid date range (YYYY-MM-DD)');
   const org=c.get('organizationId');
-  const producerScope=customer?'producer_organization_id':'producer_organization_id';
   const q=await pool.query(`
    SELECT entry_date,entry_type,reference,description,debit_paise::bigint,credit_paise::bigint
    FROM (
