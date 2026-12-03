@@ -58,7 +58,7 @@ export default function SupportAdmin({base,token,canResolve,onSessionExpired}:Pr
     {!['COMPLETED','CANCELLED'].includes(task.status)&&<div className="fp-support-decision">
      <label>Fulfilment note<textarea rows={2} maxLength={2000} value={fulfilmentNotes[task.id]||''} onChange={e=>setFulfilmentNotes(old=>({...old,[task.id]:e.target.value}))} placeholder="Record dispatch, replacement batch, delivered quantity or cancellation reason…"/></label>
      {task.status==='PENDING'&&<button disabled={!!busy} onClick={()=>void updateFulfilment(task,'IN_PROGRESS')}>Start fulfilment</button>}
-     <button disabled={!!busy} onClick={()=>void updateFulfilment(task,'COMPLETED')}>Mark completed</button>
+     {task.status==='IN_PROGRESS'&&<button disabled={!!busy} onClick={()=>void updateFulfilment(task,'COMPLETED')}>Mark completed</button>}
      <button disabled={!!busy} className="secondary" onClick={()=>void updateFulfilment(task,'CANCELLED')}>Cancel task</button>
     </div>}
    </article>)}

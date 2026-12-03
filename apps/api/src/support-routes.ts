@@ -111,6 +111,7 @@ export function createSupportRoutes(pool:Pool){
    if(next==='COMPLETED'&&!input.data.completionNote)throw new BusinessFailure(422,'Record what was resupplied or replaced before completing this task');
    if(next==='CANCELLED'&&(!input.data.completionNote||input.data.completionNote.length<5))throw new BusinessFailure(422,'A cancellation reason of at least 5 characters is required');
    if(next==='IN_PROGRESS'&&prior!=='PENDING')throw new BusinessFailure(409,'Only pending fulfilment tasks can be started');
+   if(next==='COMPLETED'&&prior!=='IN_PROGRESS')throw new BusinessFailure(409,'Start fulfilment before marking the task completed');
    const q=await tx.query(`UPDATE support_fulfilment_actions SET status=$3,completion_note=COALESCE($4,completion_note),
     completed_by=CASE WHEN $3='COMPLETED' THEN $5 ELSE completed_by END,
     completed_at=CASE WHEN $3='COMPLETED' THEN now() ELSE completed_at END,updated_at=now()

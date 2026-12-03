@@ -573,6 +573,8 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   expect(task?.item_snapshot.some(x=>x.variant_id===variantId&&x.grams===replacementGrams)).toBe(true);
   const customerCannotViewFulfilment=await request('/v1/support/fulfilment','GET',undefined,customerToken);
   expect(customerCannotViewFulfilment.status).toBe(403);
+  const prematureCompletion=await request('/v1/support/fulfilment/'+task!.id,'PATCH',{status:'COMPLETED',completionNote:'Cannot complete before starting.'});
+  expect(prematureCompletion.status).toBe(409);
   const started=await request('/v1/support/fulfilment/'+task!.id,'PATCH',{status:'IN_PROGRESS'});
   expect(started.status).toBe(200);
   const completed=await request('/v1/support/fulfilment/'+task!.id,'PATCH',{status:'COMPLETED',completionNote:'Replacement packed and handed to dispatch run CI-REPLACE-01.'});
