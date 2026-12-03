@@ -32,9 +32,19 @@ jobs:
       - name: Backend TypeScript
         run: npm run typecheck
       - name: Backend unit and negative tests
-        run: npm test
-      - name: Web unit and negative tests
-        run: npm run web:test
+        run: npm run test:coverage --workspace @freshprep/api
+      - name: Web unit tests with V8 coverage
+        run: npm run test:coverage --workspace @freshprep/web
+      - name: Upload API and Web coverage summaries
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: freshprep-api-web-coverage-${{ github.run_number }}
+          path: |
+            apps/api/coverage/coverage-summary.json
+            apps/web/coverage/coverage-summary.json
+          if-no-files-found: warn
+          retention-days: 14
       - name: Production web build
         run: npm run web:build
       - name: Prevent secrets in Vite output
@@ -60,8 +70,16 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Expo TypeScript
         run: npm run typecheck
-      - name: Mobile unit and negative tests
-        run: npm test
+      - name: Mobile unit tests with V8 coverage
+        run: npm run test:coverage
+      - name: Upload Expo Mobile coverage summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: freshprep-mobile-coverage-${{ github.run_number }}
+          path: apps/mobile/coverage/coverage-summary.json
+          if-no-files-found: warn
+          retention-days: 14
   postgres-integration:
     name: PostgreSQL 16 - migrations, bootstrap and real order UAT
     runs-on: ubuntu-latest
