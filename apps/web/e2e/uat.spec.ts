@@ -333,3 +333,30 @@ test('eight genuine checked-in WebP demo asset files load and render on desktop 
  await assertNoHorizontalOverflow(page);
  await page.screenshot({path:info.outputPath('eight-prepared-cut-photos-mobile.png'),fullPage:true});
 });
+
+test('finance workspace shows a safe retry message when a data panel is unavailable',async({page})=>{
+ await mockApi(page,['FINANCE']);
+ await page.route('**/api/v1/finance/summary',route=>route.fulfill({
+  status:503,contentType:'application/json',
+  body:JSON.stringify({error:'relation "finance_private_ledger" does not exist'})
+ }));
+ await page.goto('/');await signin(page);
+ const nav=page.getByRole('navigation',{name:'Workspace navigation'});
+ await nav.getByRole('button',{name:'Finance'}).click();
+ await expect(page.getByRole('alert')).toContainText('temporarily unavailable');
+ await expect(page.getByRole('alert')).not.toContainText('finance_private_ledger');
+ await expect(page.getByRole('heading',{name:'Invoices, collections & credits'})).toBeVisible();
+});
+
+test('support workspace shows a permission-specific message without leaking server details',async({page})=>{
+ await mockApi(page,['CUSTOMER_BUYER']);
+ await page.route('**/api/v1/support/fulfilment',route=>route.fulfill({
+  status:403,contentType:'application/json',
+  body:JSON.stringify({error:'permission denied: producer_org_id internal SQL policy'})
+ }));
+ await page.goto('/');await signin(page);
+ await page.getByRole('button',{name:'Orders & schedules'}).click();
+ await page.getByRole('button',{name:'Support'}).click();
+ await expect(page.getByRole('alert')).toContainText('permission for this action');
+ await expect(page.getByRole('alert')).not.toContainText('producer_org_id');
+});
