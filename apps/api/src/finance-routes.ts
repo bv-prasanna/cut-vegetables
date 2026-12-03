@@ -21,6 +21,46 @@ function idParam(c:{req:{param:(key:string)=>string}},key:string){const r=uuid.s
 export function createFinanceRoutes(pool:Pool){
  const app=new Hono<Env>();
  app.onError((err,c)=>{const e=respondError(err);if(e.status===500)console.error('Finance API failed',err);return c.json({error:e.message},e.status);});
+ app.get('/finance/statements/me',async c=>{
+  requirePermission(c.get('roles'),'invoices:read');
+  return statement(c,c.get('organizationId'),'buyer_organization_id');
+ });
+ app.get('/finance/statements/:buyerOrganizationId',async c=>{
+  requirePermission(c.get('roles'),'finance:read');
+  const buyerId=idParam(c,'buyerOrganizationId');
+  return statement(c,buyerId,'buyer_organization_id');
+ });
+ async function statement(c:any,buyerId:string,scope:'buyer_organization_id'){
+  const roles=c.get('roles'),customer=roles.some((r:Role)=>r==='CUSTOMER_ADMIN'||r==='CUSTOMER_BUYER'||r==='CUSTOMER_VIEWER');
+  if(customer&&buyerId!==c.get('organizationId'))throw new BusinessFailure(404,'Customer account not found');
+  const from=c.req.query('from'),to=c.req.query('to');
+  if((from&&!date.safeParse(from).success)||(to&&!date.safeParse(to).success)||(from&&to&&from>to))throw new BusinessFailure(400,'Use a valid date range (YYYY-MM-DD)');
+  const org=c.get('organizationId');
+  const producerScope=customer?'producer_organization_id':'producer_organization_id';
+  const q=await pool.query(`
+   SELECT entry_date,entry_type,reference,description,debit_paise::bigint,credit_paise::bigint
+   FROM (
+    SELECT i.created_at::date AS entry_date,'INVOICE'::text AS entry_type,i.invoice_number::text AS reference,
+     'Invoice for order '||left(i.order_id::text,8) AS description,i.total_paise::bigint AS debit_paise,0::bigint AS credit_paise
+    FROM finance_invoices i WHERE i.buyer_organization_id=$1 AND ($2::uuid IS NULL OR i.producer_organization_id=$2)
+    UNION ALL
+    SELECT r.received_on,'PAYMENT',r.receipt_number::text,r.payment_method||' payment · '||r.reference,0::bigint,r.amount_paise::bigint
+    FROM finance_receipts r WHERE r.buyer_organization_id=$1 AND ($2::uuid IS NULL OR r.producer_organization_id=$2)
+    UNION ALL
+    SELECT COALESCE(cn.approved_at,cn.created_at)::date,'CREDIT_NOTE',cn.credit_number::text,cn.reason,0::bigint,cn.amount_paise::bigint
+    FROM finance_credit_notes cn JOIN finance_invoices i ON i.id=cn.invoice_id
+    WHERE i.buyer_organization_id=$1 AND cn.status='APPROVED' AND ($2::uuid IS NULL OR i.producer_organization_id=$2)
+    UNION ALL
+    SELECT r.refunded_at::date,'REFUND',r.refund_number::text,r.reason,0::bigint,r.amount_paise::bigint
+    FROM refund_requests r WHERE r.buyer_organization_id=$1 AND r.status='REFUNDED' AND ($2::uuid IS NULL OR r.producer_organization_id=$2)
+   ) ledger
+   WHERE ($3::date IS NULL OR entry_date >= $3::date) AND ($4::date IS NULL OR entry_date <= $4::date)
+   ORDER BY entry_date,entry_type,reference
+  `,[buyerId,customer?null:org,from??null,to??null]);
+  let running=0;
+  const entries=q.rows.map((row:any)=>{const debit=Number(row.debit_paise||0),credit=Number(row.credit_paise||0);running+=debit-credit;return {...row,debit_paise:debit,credit_paise:credit,balance_paise:running};});
+  return c.json({buyerOrganizationId:buyerId,producerOrganizationId:customer?null:org,from:from??null,to:to??null,entries,closingBalancePaise:running,currency:'INR'});
+ }
  app.get('/finance/summary',async c=>{
   requirePermission(c.get('roles'),'finance:read');const org=c.get('organizationId');
   const [invoices,receipts,credits]=await Promise.all([
