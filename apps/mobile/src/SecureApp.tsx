@@ -17,6 +17,7 @@ type Recurrence={id:string;state:string;frequency:string;start_date:string;weekd
 type SupportCase={id:string;case_number:number|string;order_id:string;category:string;description:string;requested_resolution:string|null;state:string;resolution_note:string|null;created_at:string};
 type SupportOrder={id:string;delivery_date:string;state:string};
 type DeliveryAttempt={id:string;attempt_number:number;outcome:'FAILED'|'PARTIAL';reason_code:string;notes:string;delivered_grams:string|number;occurred_at:string};
+type AccountStatement={entries:{entry_date:string;entry_type:string;reference:string;description:string;debit_paise:number;credit_paise:number;balance_paise:number}[];closingBalancePaise:number};
 type MobileWallet={balancePoints:number;programActive:boolean;paisePerPoint:number|null;minimumRedeemPoints:number|null;maximumDiscountBps:number|null;entries:{entry_type:string;points_delta:number;note:string|null;created_at:string}[]};
 type PromotionPreview={code:string;name:string;discountType:'FIXED_PAISE'|'PERCENT_BPS';discountValue:number;maxDiscountPaise:number|null;minimumSubtotalPaise:number};
 type Mutation=ActionMutation;
@@ -101,6 +102,7 @@ function AuthenticatedMobile(){
  const [operation,setOperation]=useState<Mutation>('BATCH'),[fields,setFields]=useState<Fields>({});
  const [supportCases,setSupportCases]=useState<SupportCase[]>([]),[supportOrders,setSupportOrders]=useState<SupportOrder[]>([]);
   const [deliveryAttemptHistory,setDeliveryAttemptHistory]=useState<Record<string,DeliveryAttempt[]>>({});
+  const [accountStatement,setAccountStatement]=useState<AccountStatement|null>(null);
  const [supportOrderId,setSupportOrderId]=useState(''),[supportCategory,setSupportCategory]=useState('SHORTAGE');
  const [supportDescription,setSupportDescription]=useState(''),[supportResolution,setSupportResolution]=useState('');
  const [mobileWallet,setMobileWallet]=useState<MobileWallet|null>(null),[loyaltyPointsToRedeem,setLoyaltyPointsToRedeem]=useState('');
@@ -159,6 +161,8 @@ function AuthenticatedMobile(){
     else setData([]);
    }
    if(screen==='Notifications'){const inbox=await call<{items:Record<string,unknown>[]}>('/v1/notifications');setData(inbox.items);}
+   if(screen==='Invoices')setAccountStatement(await call<AccountStatement>('/v1/finance/statements/me'));
+   else setAccountStatement(null);
    if(screen==='Refunds')setData(await call<Record<string,unknown>[]>('/v1/finance/refunds/me'));
    if(path){
     const result=await call<unknown>(path);
@@ -450,7 +454,7 @@ function AuthenticatedMobile(){
      </View>
     </View>)}
    </View>}
-  {screen!=='Home'&&screen!=='Catalogue'&&screen!=='Place Order'&&screen!=='Recurring'&&<WorkQueueCards screen={screen} rows={data} loading={loading}/>}
+  {screen!=='Home'&&screen!=='Catalogue'&&screen!=='Place Order'&&screen!=='Recurring'&&<WorkQueueCards screen={screen} rows={data} loading={loading} statement={screen==='Invoices'?accountStatement:undefined}/>}
  
   {ops.length>0&&<View style={styles.card}><Text style={styles.heading}>Record verified operation</Text>
    <Text style={styles.muted}>These actions update PostgreSQL, require your actual server role and capture a consent-based location audit.</Text>
