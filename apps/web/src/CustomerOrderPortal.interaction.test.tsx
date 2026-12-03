@@ -40,4 +40,30 @@ describe('customer ordering interactions and feedback',()=>{
   expect((await screen.findByRole('alert')).textContent).toContain('session has expired');
   await waitFor(()=>expect(onLogout).toHaveBeenCalled());
  });
+
+ it('loads authenticated order details with cut lines, packed labels and proof of delivery',async()=>{
+  const orderId='22222222-2222-4222-8222-222222222222';
+  const detail={id:orderId,kitchen_name:'Central Kitchen',slot_label:'Morning',delivery_date:'2026-12-05',state:'DELIVERED',
+   subtotal_paise:25000,delivery_fee_paise:1500,discount_paise:0,total_paise:26500,
+   items:[{variant_id:'33333333-3333-4333-8333-333333333333',grams:2500,price_paise_per_kg:10000,line_total_paise:25000,sku:'POT-DIC-10',vegetable:'Potato',preparation:'DICED',size_kind:'numeric',size_number:10,size_unit:'mm',size_label:null}],
+   packUnits:[{id:'44444444-4444-4444-8444-444444444444',label_code:'FP-LOT-001',net_grams:2500,packed_at:'2026-12-05T03:00:00Z',use_by:'2026-12-05',batch_state:'PACKED'}],
+   delivery:{delivery_status:'DELIVERED',run_status:'COMPLETED',received_by:'Kitchen Manager',proof_received_at:'2026-12-05T05:00:00Z',proof_note:'Received in good condition',completed_at:'2026-12-05T05:00:00Z'}};
+  const fetchMock=vi.fn().mockImplementation((input:RequestInfo|URL)=>{
+   const url=String(input);
+   if(url.endsWith('/v1/finance/statements/me'))return Promise.resolve(response({entries:[],closingBalancePaise:0}));
+   if(url.endsWith('/v1/orders'))return Promise.resolve(response([{id:orderId,kitchen_id:'k1',slot_id:'s1',delivery_date:'2026-12-05',state:'DELIVERED',created_at:'2026-12-04'}]));
+   if(url.endsWith('/v1/orders/'+orderId))return Promise.resolve(response(detail));
+   return Promise.resolve(response([]));
+  });
+  vi.stubGlobal('fetch',fetchMock);
+  render(<CustomerOrderPortal token="test-token" base="/api" roles={['CUSTOMER_BUYER']} onLogout={()=>{}}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Orders & schedules'}));
+  fireEvent.click(await screen.findByRole('button',{name:'View details'}));
+  expect(await screen.findByText('Central Kitchen · Morning')).toBeTruthy();
+  expect(screen.getByText('POT-DIC-10 · 10 mm')).toBeTruthy();
+  expect(screen.getByText('FP-LOT-001 · 2.5 kg · Use by 2026-12-05 · PACKED')).toBeTruthy();
+  expect(screen.getByText('Received in good condition')).toBeTruthy();
+  expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/v1/orders/'+orderId),expect.anything());
+ });
+
 });
