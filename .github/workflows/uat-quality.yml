@@ -67,7 +67,7 @@ jobs:
         with:
           node-version: '22'
       - name: Install Expo mobile dependencies
-        run: npm install --no-audit --no-fund
+        run: npm install --no-audit --no-fund --cache "$RUNNER_TEMP/npm-cache-mobile-${GITHUB_RUN_ID}"
       - name: Expo TypeScript
         run: npm run typecheck
       - name: Mobile unit tests with V8 coverage

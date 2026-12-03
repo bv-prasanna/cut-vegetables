@@ -8,7 +8,7 @@ describe('secure marketing workspace UI',()=>{
   expect(html).toContain('Marketing content management');
   expect(html).toContain('Authenticated, scheduled content.');
   expect(html).toContain('Publish hero banner');
-  expect(html).toContain('Descriptive alt text');
+  expect(html).toContain('Image alt text');
   expect(html).toContain('Publish announcement');
   expect(html).toContain('No hero banners are configured.');
   expect(html).toContain('No announcements are configured.');
