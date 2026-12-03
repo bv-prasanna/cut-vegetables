@@ -8,9 +8,11 @@ type LoyaltyAccount={id:string;buyer_organization_id:string;buyer_name:string;ba
 type RefundCandidate={support_case_id:string;case_number:number;order_id:string;invoice_id:string;invoice_number:number;buyer_name:string;available_paise:number};
 type Refund={id:string;refund_number:number;invoice_id:string;support_case_id:string;buyer_name:string;amount_paise:number;method:string;status:string;reason:string;external_reference:string|null;created_at:string};
 type Summary={invoices:{invoice_count:number;invoiced_paise:number;outstanding_paise:number};receipts:{received_paise:number;receipt_count:number};credits:{approved_credit_paise:number};taxInvoiceIssuingEnabled:boolean};
+type AgingRow={buyer_organization_id:string;buyer_name:string;age_bucket:string;invoice_count:number;outstanding_paise:number};
+type AgingReport={asOf:string;basis:string;rows:AgingRow[];totalOutstandingPaise:number;currency:string};
 const money=(paise:number)=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2}).format(Number(paise||0)/100);
 export default function FinanceAdmin({base,token,onSessionExpired}:{base:string;token:string;onSessionExpired:()=>void}){
- const [invoices,setInvoices]=useState<Invoice[]>([]),[ready,setReady]=useState<ReadyOrder[]>([]),[summary,setSummary]=useState<Summary|null>(null);
+ const [invoices,setInvoices]=useState<Invoice[]>([]),[ready,setReady]=useState<ReadyOrder[]>([]),[summary,setSummary]=useState<Summary|null>(null),[aging,setAging]=useState<AgingReport|null>(null);
  const [loyaltyProgram,setLoyaltyProgram]=useState<LoyaltyProgram|null>(null),[loyaltyAccounts,setLoyaltyAccounts]=useState<LoyaltyAccount[]>([]);
  const [earnRate,setEarnRate]=useState(''),[pointValue,setPointValue]=useState(''),[minimumPoints,setMinimumPoints]=useState(''),[maxRedeem,setMaxRedeem]=useState('');
  const [adjustBuyer,setAdjustBuyer]=useState(''),[adjustDelta,setAdjustDelta]=useState(''),[adjustReason,setAdjustReason]=useState('');
@@ -21,8 +23,8 @@ export default function FinanceAdmin({base,token,onSessionExpired}:{base:string;
  const [selectedInvoice,setSelectedInvoice]=useState(''),[creditAmount,setCreditAmount]=useState(''),[creditReason,setCreditReason]=useState('');
  const call=useCallback(async<T,>(path:string,method='GET',payload?:unknown)=>apiRequest<T>(base,path,{token,method,payload}),[base,token]);
  const refresh=useCallback(async()=>{
-  const [i,r,s,program,accounts,refundRows,candidates]=await Promise.all([call<Invoice[]>('/v1/finance/invoices'),call<ReadyOrder[]>('/v1/finance/ready-orders'),call<Summary>('/v1/finance/summary'),call<LoyaltyProgram|null>('/v1/admin/loyalty/program'),call<LoyaltyAccount[]>('/v1/admin/loyalty/accounts'),call<Refund[]>('/v1/finance/refunds'),call<RefundCandidate[]>('/v1/finance/refunds/candidates')]);
-  setInvoices(i);setReady(r);setSummary(s);setLoyaltyProgram(program);setLoyaltyAccounts(accounts);setRefunds(refundRows);setRefundCandidates(candidates);
+  const [i,r,s,age,program,accounts,refundRows,candidates]=await Promise.all([call<Invoice[]>('/v1/finance/invoices'),call<ReadyOrder[]>('/v1/finance/ready-orders'),call<Summary>('/v1/finance/summary'),call<AgingReport>('/v1/finance/receivables/aging'),call<LoyaltyProgram|null>('/v1/admin/loyalty/program'),call<LoyaltyAccount[]>('/v1/admin/loyalty/accounts'),call<Refund[]>('/v1/finance/refunds'),call<RefundCandidate[]>('/v1/finance/refunds/candidates')]);
+  setInvoices(i);setReady(r);setSummary(s);setAging(age);setLoyaltyProgram(program);setLoyaltyAccounts(accounts);setRefunds(refundRows);setRefundCandidates(candidates);
   if(!refundCaseId&&candidates[0]?.support_case_id)setRefundCaseId(candidates[0].support_case_id);
   if(program){setEarnRate(String(program.points_per_100_rupees));setPointValue(String(program.paise_per_point));setMinimumPoints(String(program.minimum_redeem_points));setMaxRedeem(String(Number(program.maximum_discount_bps)/100));}
   if(!adjustBuyer&&accounts[0]?.buyer_organization_id)setAdjustBuyer(accounts[0].buyer_organization_id);
@@ -50,6 +52,14 @@ export default function FinanceAdmin({base,token,onSessionExpired}:{base:string;
    <article><span>Receipts recorded</span><strong>{money(Number(summary?.receipts.received_paise||0))}</strong><small>{summary?.receipts.receipt_count||0} receipts</small></article>
    <article><span>Approved credits</span><strong>{money(Number(summary?.credits.approved_credit_paise||0))}</strong><small>Credit-note ledger</small></article>
   </div>
+  <section className="fp-finance-panel fp-finance-wide fp-finance-aging"><header><div><h3>Receivables ageing</h3><p>Outstanding invoice balances grouped by age from invoice date · as of {aging?.asOf||'—'}</p></div><span>{aging?.rows.length||0} customer bands</span></header>
+   <div className="fp-finance-aging-total"><span>Total outstanding</span><strong>{money(aging?.totalOutstandingPaise||0)}</strong></div>
+   <p className="fp-finance-aging-note">{aging?.basis||'Loading receivables ageing…'}</p>
+   <div className="fp-finance-table-wrap"><table><thead><tr><th>Age</th><th>Customer</th><th>Invoices</th><th>Outstanding</th></tr></thead><tbody>
+    {aging?.rows.map((row,index)=><tr key={row.buyer_organization_id+'-'+row.age_bucket+'-'+index}><td><span className="fp-finance-status">{row.age_bucket}</span></td><td>{row.buyer_name}</td><td>{row.invoice_count}</td><td>{money(row.outstanding_paise)}</td></tr>)}
+    {!aging?.rows.length&&<tr><td colSpan={4}>No outstanding invoice balances. Fully settled accounts are excluded.</td></tr>}
+   </tbody></table></div>
+  </section>
   <div className="fp-finance-alert"><strong>Tax control:</strong> GST tax-invoice issuing is disabled until the business tax profile and accounting policy are formally approved. Documents created here are clearly marked provisional; no tax rate is assumed.</div>
   <div className="fp-finance-columns">
    <section className="fp-finance-panel"><header><div><h3>Delivered orders to invoice</h3><p>Only completed deliveries can be invoiced.</p></div><span>{ready.length} ready</span></header>

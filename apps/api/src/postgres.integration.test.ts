@@ -625,6 +625,15 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   expect((await customerInvoices.json() as {id:string}[]).some(row=>row.id===invoice.id)).toBe(true);
   const noFinance=await request('/v1/finance/summary','GET',undefined,customerToken);
   expect(noFinance.status).toBe(403);
+  const customerCannotReadAging=await request('/v1/finance/receivables/aging','GET',undefined,customerToken);
+  expect(customerCannotReadAging.status).toBe(403);
+  const aging=await request('/v1/finance/receivables/aging','GET',undefined,financeToken);
+  expect(aging.status).toBe(200);
+  const agingBody=await aging.json() as {rows:{buyer_organization_id:string;age_bucket:string;invoice_count:number;outstanding_paise:number}[];totalOutstandingPaise:number;basis:string};
+  expect(agingBody.rows.some(row=>row.buyer_organization_id===customerOrg&&row.outstanding_paise===Number(invoice.total_paise))).toBe(true);
+  expect(agingBody.totalOutstandingPaise).toBeGreaterThanOrEqual(Number(invoice.total_paise));
+  expect(agingBody.basis).toContain('approved credit notes');
+
   const receipt=await request('/v1/finance/receipts','POST',{
    buyerOrganizationId:customerOrg,amountPaise:1000,paymentMethod:'UPI',reference:'CI-UPI-RECEIPT-001',
    receivedOn:new Date().toISOString().slice(0,10),allocations:[{invoiceId:invoice.id,amountPaise:1000}]

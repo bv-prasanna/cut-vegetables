@@ -69,6 +69,32 @@ export function createFinanceRoutes(pool:Pool){
   ]);
   return c.json({invoices:invoices.rows[0],receipts:receipts.rows[0],credits:credits.rows[0],currency:'INR',taxInvoiceIssuingEnabled:false});
  });
+ app.get('/finance/receivables/aging',async c=>{
+  requirePermission(c.get('roles'),'finance:read');
+  const q=await pool.query(`
+   WITH invoice_balances AS (
+    SELECT i.id,i.invoice_number,i.buyer_organization_id,b.name AS buyer_name,i.created_at::date AS invoice_date,
+     GREATEST(i.total_paise-COALESCE(p.paid_paise,0)-COALESCE(cr.credited_paise,0),0)::bigint AS outstanding_paise,
+     GREATEST(CURRENT_DATE-i.created_at::date,0)::int AS age_days
+    FROM finance_invoices i
+    JOIN organizations b ON b.id=i.buyer_organization_id
+    LEFT JOIN LATERAL(SELECT sum(a.amount_paise) AS paid_paise FROM finance_allocations a WHERE a.invoice_id=i.id) p ON true
+    LEFT JOIN LATERAL(SELECT sum(cn.amount_paise) AS credited_paise FROM finance_credit_notes cn WHERE cn.invoice_id=i.id AND cn.status='APPROVED') cr ON true
+    WHERE i.producer_organization_id=$1 AND i.status<>'VOID'
+   ), aged AS (
+    SELECT *,CASE WHEN age_days<=30 THEN '0-30 days' WHEN age_days<=60 THEN '31-60 days' WHEN age_days<=90 THEN '61-90 days' ELSE 'Over 90 days' END AS age_bucket,
+     CASE WHEN age_days<=30 THEN 1 WHEN age_days<=60 THEN 2 WHEN age_days<=90 THEN 3 ELSE 4 END AS bucket_order
+    FROM invoice_balances WHERE outstanding_paise>0
+   )
+   SELECT buyer_organization_id,buyer_name,age_bucket,count(*)::int AS invoice_count,
+    sum(outstanding_paise)::bigint AS outstanding_paise,min(bucket_order)::int AS bucket_order
+   FROM aged GROUP BY buyer_organization_id,buyer_name,age_bucket,bucket_order
+   ORDER BY bucket_order,buyer_name
+  `,[c.get('organizationId')]);
+  const rows=q.rows.map((row:any)=>({...row,outstanding_paise:Number(row.outstanding_paise)}));
+  return c.json({asOf:new Date().toISOString().slice(0,10),basis:'Invoice date; outstanding excludes allocated receipts and approved credit notes',rows,
+   totalOutstandingPaise:rows.reduce((sum:any,row:any)=>sum+row.outstanding_paise,0),currency:'INR'});
+ });
  app.get('/finance/ready-orders',async c=>{
   requirePermission(c.get('roles'),'finance:read');
   const q=await pool.query('SELECT o.id,o.delivery_date::text AS delivery_date,o.total_paise,b.name AS buyer_name,k.name AS kitchen_name FROM orders o JOIN organizations b ON b.id=o.organization_id JOIN kitchens k ON k.id=o.kitchen_id LEFT JOIN finance_invoices i ON i.order_id=o.id WHERE o.producer_organization_id=$1 AND o.state=\'DELIVERED\' AND i.id IS NULL ORDER BY o.delivery_date DESC LIMIT 200',[c.get('organizationId')]);
