@@ -2,7 +2,8 @@ import React from 'react';
 import {View,Text,StyleSheet} from 'react-native';
 import {rowOf,textOf,gramsOf,kgOf,remainingGrams,packingReadiness,humanState} from './work-queue';
 
-type Props={screen:string;rows:unknown[];loading:boolean};
+type Statement={entries:{entry_date:string;entry_type:string;reference:string;description:string;debit_paise:number;credit_paise:number;balance_paise:number}[];closingBalancePaise:number};
+type Props={screen:string;rows:unknown[];loading:boolean;statement?:Statement|null};
 const colors={ink:'#193b2b',forest:'#155f3d',soft:'#e9f4e9',border:'#dfe9e1',subtle:'#6c8171'};
 const L=({children}:{children:React.ReactNode})=><Text style={styles.label}>{children}</Text>;
 const Status=({value}:{value:unknown})=>{
@@ -17,7 +18,7 @@ const Big=({label,value}:{label:string;value:string})=><View style={styles.metri
 const Panel=({children}:{children:React.ReactNode})=><View style={styles.card}>{children}</View>;
 const Head=({title,subtitle}:{title:string;subtitle?:string})=><View style={styles.cardHead}><Text style={styles.title}>{title}</Text>{Boolean(subtitle)&&<Text style={styles.subtitle}>{subtitle}</Text>}</View>;
 const Cell=({title,value}:{title:string;value:string})=><View style={styles.cell}><Text style={styles.label}>{title}</Text><Text style={styles.value}>{value}</Text></View>;
-export default function WorkQueueCards({screen,rows,loading}:Props){
+export default function WorkQueueCards({screen,rows,loading,statement}:Props){
  if(screen==='Refunds'){
   return <><Text style={styles.sectionTitle}>Refund status</Text>
    {rows.map((value,i)=>{const r=rowOf(value);return <Panel key={String(r.id??i)}>
@@ -69,6 +70,15 @@ export default function WorkQueueCards({screen,rows,loading}:Props){
      <Text style={styles.hint}>{textOf(r.tax_policy_status,'PENDING_APPROVAL').replaceAll('_',' ')} · Provisional documents are not GST tax invoices.</Text>
     </Panel>;
    })}
+   {screen==='Invoices'&&statement&&<Panel>
+    <Head title="Account statement" subtitle="Invoices, payments, approved credits and completed refunds."/>
+    <Text style={styles.itemValue}>Closing balance ₹{(statement.closingBalancePaise/100).toFixed(2)}</Text>
+    {statement.entries.map((entry,index)=><View key={entry.entry_type+'-'+entry.reference+'-'+index} style={styles.cell}>
+     <Text style={styles.label}>{entry.entry_date} · {humanState(entry.entry_type)}</Text>
+     <Text style={styles.value}>{entry.description}</Text>
+     <Text style={styles.hint}>{entry.debit_paise>0?'Dr ₹'+(entry.debit_paise/100).toFixed(2):'Cr ₹'+(entry.credit_paise/100).toFixed(2)} · Balance ₹{(entry.balance_paise/100).toFixed(2)}</Text>
+    </View>)}
+   </Panel>}
   </>;
  }
 
