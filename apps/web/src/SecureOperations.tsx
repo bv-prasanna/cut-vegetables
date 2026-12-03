@@ -90,7 +90,7 @@ export default function SecureOperations({base,token,tab,roles,date,onChanged,on
   if(tab!=='Cutting'||!roleCan(roles,'production:read')){
    setProductionSummary([]);setSummaryError('');setSummaryLoading(false);return;
   }
-  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){
    setProductionSummary([]);setSummaryError('Choose a valid delivery date to view consolidated production demand.');return;
   }
   let active=true;setSummaryLoading(true);setSummaryError('');
