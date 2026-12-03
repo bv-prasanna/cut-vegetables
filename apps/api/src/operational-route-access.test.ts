@@ -49,8 +49,11 @@ describe('operational route authorization boundaries',()=>{
  });
  it('requires operational grants for procurement, inventory, production, packing and dispatch',async()=>{
   const app=appFor(createOperationsRoutes(pool()));
-  for(const path of ['/ops/suppliers','/ops/purchases','/ops/raw-lots','/ops/raw-lots/'+id+'/traceability','/ops/stops','/ops/summary','/ops/orders','/ops/batches','/ops/runs','/ops/audit','/ops/action-options'])
+  for(const path of ['/ops/suppliers','/ops/purchases','/ops/raw-lots','/ops/raw-lots/'+id+'/traceability','/ops/stops','/ops/summary','/ops/orders','/ops/batches','/ops/runs','/ops/audit'])
    await forbidden(app,'GET',path);
+  const safeOptions=await app.request('/ops/action-options');
+  expect(safeOptions.status).toBe(200);
+  expect(await safeOptions.json()).toEqual({suppliers:[],purchases:[],vegetables:[],variants:[],rawLots:[],orders:[],batches:[],drivers:[],slots:[],runs:[],stops:[]});
   for(const path of ['/ops/suppliers','/ops/purchases','/ops/purchases/'+id+'/receive','/ops/batches','/ops/batches/'+id+'/complete','/ops/batches/'+id+'/qc','/ops/batches/'+id+'/rework','/ops/batches/'+id+'/pack','/ops/runs','/ops/runs/'+id+'/stops','/ops/stops/'+id+'/arrive','/ops/stops/'+id+'/complete'])
    await forbidden(app,'POST',path);
  });
