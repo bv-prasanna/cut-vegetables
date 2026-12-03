@@ -10,6 +10,9 @@ describe('customer ordering portal access and empty states',()=>{
   expect(html).toContain('Recurring supply');
   expect(html).toContain('Orders &amp; schedules');
   expect(html).toContain('Your role permits viewing orders but not creating or changing them.');
+  expect(html).toContain('aria-busy="true"');
+  expect(html).toContain('Refreshing…');
+  expect(html).not.toContain('No orders yet.');
   expect(html).not.toContain('role="alert"');
  });
  it('renders product availability and order totals without inventing a catalogue',()=>{

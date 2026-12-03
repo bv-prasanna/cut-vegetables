@@ -9,7 +9,8 @@ describe('support workspace access and status UI',()=>{
   expect(html).toContain('Complaints, shortages &amp; returns');
   expect(html).toContain('Supplier-side case queue');
   expect(html).toContain('Case status');
-  expect(html).toContain('Refresh cases');
+  expect(html).toContain('Loading…');
+  expect(html).toContain('disabled=""');
   expect(html).toContain('Loading cases…');
   expect(html).not.toContain('No cases in this view');
  });
