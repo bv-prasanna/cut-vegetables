@@ -621,6 +621,16 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   expect((await request('/v1/finance/refunds/'+refundId,'PATCH',{status:'REFUNDED',externalReference:'BANK-REFUND-001'},financeToken)).status).toBe(200);
   const customerRefunds=await request('/v1/finance/refunds/me','GET',undefined,customerToken);
   expect((await customerRefunds.json() as {id:string;status:string}[]).some(x=>x.id===refundId&&x.status==='REFUNDED')).toBe(true);
+  const customerStatement=await request('/v1/finance/statements/me','GET',undefined,customerToken);
+  expect(customerStatement.status).toBe(200);
+  const statementBody=await customerStatement.json() as {entries:{entry_type:string;debit_paise:number;credit_paise:number;balance_paise:number}[];closingBalancePaise:number};
+  expect(statementBody.entries.some(row=>row.entry_type==='INVOICE'&&row.debit_paise===Number(invoice.total_paise))).toBe(true);
+  expect(statementBody.entries.some(row=>row.entry_type==='PAYMENT'&&row.credit_paise===1000)).toBe(true);
+  expect(statementBody.entries.some(row=>row.entry_type==='CREDIT_NOTE'&&row.credit_paise===100)).toBe(true);
+  expect(statementBody.entries.some(row=>row.entry_type==='REFUND'&&row.credit_paise===500)).toBe(true);
+  expect(statementBody.closingBalancePaise).toBe(statementBody.entries.reduce((balance,row)=>balance+row.debit_paise-row.credit_paise,0));
+  const customerCannotReadSupplierStatement=await request('/v1/finance/statements/'+customerOrg,'GET',undefined,customerToken);
+  expect(customerCannotReadSupplierStatement.status).toBe(403);
   const refundInbox=await request('/v1/notifications','GET',undefined,customerToken);
   expect((await refundInbox.json() as {items:{category:string;title:string}[]}).items.some(x=>x.category==='FINANCE'&&x.title==='Refund status updated')).toBe(true);
   const issued=await request('/v1/finance/invoices/from-order/'+orderId,'POST',{},financeToken);
