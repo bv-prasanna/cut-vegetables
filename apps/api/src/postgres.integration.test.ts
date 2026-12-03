@@ -104,6 +104,7 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   slotId=(await slots.json() as {id:string;zone_code:string}[]).find(x=>x.zone_code==='BENGALURU_DEMO')!.id;
   const body={kitchenId,slotId,deliveryDate,idempotencyKey:'integration-negative-case',
    items:[{variantId,grams}],event};
+  expect((await request('/v1/orders','POST',{...body,deliveryDate:'2026-02-30'},customerToken)).status).toBe(400);
   expect((await request('/v1/orders','POST',{...body,items:[]},customerToken)).status).toBe(400);
   expect((await request('/v1/orders','POST',{...body,items:[{variantId,grams:grams+1}]},customerToken)).status).toBe(422);
   expect((await request('/v1/orders','POST',{...body,kitchenId:'11111111-1111-4111-8111-111111111111'},customerToken)).status).toBe(422);

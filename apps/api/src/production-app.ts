@@ -10,6 +10,7 @@ import {issueJwt,verifyJwt,readBearer,jwtKey} from './jwt-auth.js';
 import {isRole,canAny,type Role} from './authorization.js';
 import {geoEventSchema} from './geo-events.js';
 import {cutoffInstant,localDate} from './scheduling.js';
+import {isoLocalDate} from './validation.js';
 import {createOperationsRoutes} from './ops-routes.js';
 import {createDeliveryExceptionRoutes} from './delivery-exception-routes.js';
 import {createStaffBoardRoutes} from './staff-query-routes.js';
@@ -31,7 +32,7 @@ type Context={Variables:{userId:string;organizationId:string;roles:Role[]}};
 const loginSchema=z.object({email:z.string().email().max(254),password:z.string().min(1).max(1024),organizationId:z.string().uuid()});
 const orderSchema=z.object({
  kitchenId:z.string().uuid(),slotId:z.string().uuid(),
- deliveryDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+ deliveryDate:isoLocalDate,
  idempotencyKey:z.string().min(8).max(120),
  items:z.array(z.object({variantId:z.string().uuid(),grams:z.number().int().positive()})).min(1).max(50),
  promotionCode:z.string().trim().min(3).max(32).regex(/^[A-Za-z0-9_-]+$/).optional(),
