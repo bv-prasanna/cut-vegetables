@@ -5,6 +5,8 @@ type Tab='Procurement'|'Cutting'|'Quality'|'Packing'|'Delivery';
 type OrderItem={variantId:string;vegetableId:string;description:string;grams:number|string};
 type OrderOption={id:string;delivery_date:string;slot_id:string;slot_label:string;state:string;kitchen:string;customer:string;items:OrderItem[]};
 type BatchOption={id:string;order_id:string;variant_id:string;state:string;input_grams:number|string;output_grams:number|string|null;waste_grams:number|string|null;delivery_date:string;slot_label:string;vegetable:string;preparation:string;size:string};
+type ProductionSummarySlot={slotId:string;slot:string;requiredGrams:number|string;orderCount:number;inputGrams:number|string;qcApprovedGrams:number|string;packedGrams:number|string};
+type ProductionSummary={variant_id:string;sku:string;vegetable:string;preparation:string;size:string;daily_required_grams:number|string;order_count:number;input_grams:number|string;qc_approved_grams:number|string;packed_grams:number|string;slot_breakdown:ProductionSummarySlot[]};
 type ActionOptions={
  suppliers:{id:string;name:string;active:boolean}[];
  purchases:{id:string;status:string;supplier_id:string;supplier:string}[];
@@ -24,6 +26,7 @@ const roleCan=(roles:string[],permission:string)=>{
  if(roles.includes('SUPERADMIN'))return true;
  const matrix:Record<string,string[]>={
   'procurement:write':['PROCUREMENT'],'inventory:write':['STORE'],
+  'production:read':['STORE','OPERATOR','PRODUCTION_SUPERVISOR','QC'],
   'production:write':['OPERATOR','PRODUCTION_SUPERVISOR'],
   'qc:approve':['QC'],'packing:write':['PACKER'],
   'delivery:assign':['DISPATCH'],'delivery:pod':['DRIVER']
@@ -54,6 +57,8 @@ function ActionCard({title,description,children}:{title:string;description:strin
 }
 export default function SecureOperations({base,token,tab,roles,date,onChanged,onSessionExpired}:Props){
  const [options,setOptions]=useState<ActionOptions>(empty);
+ const [productionSummary,setProductionSummary]=useState<ProductionSummary[]>([]);
+ const [summaryLoading,setSummaryLoading]=useState(false),[summaryError,setSummaryError]=useState('');
  const sessionExpired=useRef(onSessionExpired);
  useEffect(()=>{sessionExpired.current=onSessionExpired;},[onSessionExpired]);
  const [loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
@@ -81,6 +86,24 @@ export default function SecureOperations({base,token,tab,roles,date,onChanged,on
   }finally{setLoading(false);}
  },[base,token]);
  useEffect(()=>{void load();},[load,tab,date]);
+ useEffect(()=>{
+  if(tab!=='Cutting'||!roleCan(roles,'production:read')){
+   setProductionSummary([]);setSummaryError('');setSummaryLoading(false);return;
+  }
+  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)){
+   setProductionSummary([]);setSummaryError('Choose a valid delivery date to view consolidated production demand.');return;
+  }
+  let active=true;setSummaryLoading(true);setSummaryError('');
+  apiRequest<ProductionSummary[]>(base,'/v1/ops/production-summary?date='+encodeURIComponent(date),{token})
+   .then(rows=>{if(active)setProductionSummary(rows);})
+   .catch(e=>{
+    if(!active)return;
+    if(e instanceof FriendlyApiError&&e.status===401)sessionExpired.current();
+    setSummaryError(e instanceof Error?e.message:'Unable to load consolidated production demand');
+   })
+   .finally(()=>{if(active)setSummaryLoading(false);});
+  return ()=>{active=false;};
+ },[base,token,tab,date,roles.join('|')]);
  const selectedOrder=options.orders.find(o=>o.id===orderId);
  const selectedVariant=selectedOrder?.items.find(i=>i.variantId===variantId);
  const matchingLots=selectedVariant?options.rawLots.filter(l=>l.vegetable_id===selectedVariant.vegetableId&&Number(l.usable_grams)>0):[];
@@ -124,6 +147,19 @@ export default function SecureOperations({base,token,tab,roles,date,onChanged,on
   {error&&<p className="fp-ops-message error" role="alert">{error}</p>}
   {notice&&<p className="fp-ops-message success" role="status">{notice}</p>}
   {loading&&<p className="fp-ops-empty">Loading eligible records…</p>}
+  {tab==='Cutting'&&roleCan(roles,'production:read')&&<ActionCard title="Daily all-slot cutting demand" description={'Consolidated by exact SKU for '+date+'. Each row shows total grams and the allocation for every delivery slot.'}>
+   {summaryLoading&&<p className="fp-ops-empty" role="status" aria-live="polite">Loading daily production demand…</p>}
+   {summaryError&&<p className="fp-ops-message error" role="alert">{summaryError}</p>}
+   {!summaryLoading&&!summaryError&&productionSummary.length===0&&<p className="fp-ops-empty" role="status">No confirmed production demand for this date.</p>}
+   {!summaryLoading&&!summaryError&&productionSummary.length>0&&<div className="fp-ops-table-wrap"><table><thead><tr><th>SKU / exact cut</th><th>Daily required</th><th>Orders</th><th>Input</th><th>QC approved</th><th>Packed</th><th>Slot allocation</th></tr></thead><tbody>
+    {productionSummary.map(row=><tr key={row.variant_id}><td><strong>{row.sku}</strong><br/><span>{row.vegetable} · {row.preparation} · {row.size}</span></td>
+     <td>{(Number(row.daily_required_grams)/1000).toLocaleString('en-IN',{maximumFractionDigits:2})} kg</td><td>{row.order_count}</td>
+     <td>{(Number(row.input_grams)/1000).toLocaleString('en-IN',{maximumFractionDigits:2})} kg</td>
+     <td>{(Number(row.qc_approved_grams)/1000).toLocaleString('en-IN',{maximumFractionDigits:2})} kg</td>
+     <td>{(Number(row.packed_grams)/1000).toLocaleString('en-IN',{maximumFractionDigits:2})} kg</td>
+     <td>{row.slot_breakdown.map(slot=><div key={slot.slotId}><strong>{slot.slot}:</strong> {(Number(slot.requiredGrams)/1000).toLocaleString('en-IN',{maximumFractionDigits:2})} kg <span>({slot.orderCount} orders)</span></div>)}</td></tr>)}
+   </tbody></table></div>}
+  </ActionCard>}
   <div className="fp-ops-grid">
    {tab==='Procurement'&&roleCan(roles,'procurement:write')&&eventAction('Create supplier','Add an approved supplier to this producer organisation.',<form className="fp-ops-form" onSubmit={submit(async()=>{await perform('/v1/ops/suppliers',{name:supplierName},'SUPPLIER_CREATED','SUPPLIER','Supplier created.');setSupplierName('');})}>
     <Field label="Supplier business name" value={supplierName} onChange={setSupplierName} full/>
