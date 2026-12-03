@@ -52,3 +52,44 @@ describe('mobile operational selection options',()=>{
   expect(isActionChoiceField('SUPPLIER','name')).toBe(false);
  });
 });
+
+
+it('covers empty, invalid and dependent operational selectors safely',()=>{
+ expect(actionChoicesForField('BATCH','variantId',options,{orderId:'missing'})).toEqual([]);
+ expect(actionChoicesForField('BATCH','rawLotId',options,{orderId:'o1',variantId:'missing'})).toEqual([]);
+ expect(actionChoicesForField('STOP','orderId',options,{id:'missing'})).toEqual([]);
+ expect(actionChoicesForField('SUPPLIER','name',options,{})).toEqual([]);
+ expect(isActionChoiceField('PURCHASE','supplierId')).toBe(true);
+ expect(isActionChoiceField('RECEIVE','id')).toBe(true);
+ expect(isActionChoiceField('RECEIVE','vegetableId')).toBe(true);
+ expect(isActionChoiceField('BATCH','rawLotId')).toBe(true);
+ expect(isActionChoiceField('COMPLETE','id')).toBe(true);
+ expect(isActionChoiceField('QC','id')).toBe(true);
+ expect(isActionChoiceField('PACK','id')).toBe(true);
+ expect(isActionChoiceField('RUN','slotId')).toBe(true);
+ expect(isActionChoiceField('RUN','driverId')).toBe(true);
+ expect(isActionChoiceField('STOP','orderId')).toBe(true);
+ expect(isActionChoiceField('FAIL','reasonCode')).toBe(true);
+ expect(isActionChoiceField('PARTIAL','reasonCode')).toBe(true);
+ expect(isActionChoiceField('RETRY','id')).toBe(true);
+});
+it('covers packing, dispatch and delivery exception choices across valid states',()=>{
+ const extended:ActionOptions={
+  ...options,
+  orders:[...options.orders,{...options.orders[0],id:'o2',state:'PACKED',slot_id:'slot1',delivery_date:'2026-11-24'}],
+  runs:[...options.runs,{...options.runs[0],id:'r2',status:'LOADING'}],
+  stops:[
+   ...options.stops,
+   {...options.stops[0],id:'st2',status:'ARRIVED',stop_number:2},
+   {...options.stops[0],id:'st3',status:'FAILED',stop_number:3}
+  ]
+ };
+ expect(actionChoicesForField('STOP','orderId',extended,{id:'r1'}).map(x=>x.value)).toContain('o2');
+ expect(actionChoicesForField('ARRIVE','id',extended,{}).map(x=>x.value)).toEqual(['st1']);
+ expect(actionChoicesForField('POD','id',extended,{}).map(x=>x.value)).toEqual(['st1','st2']);
+ expect(actionChoicesForField('FAIL','id',extended,{}).map(x=>x.value)).toEqual(['st1','st2']);
+ expect(actionChoicesForField('PARTIAL','id',extended,{}).map(x=>x.value)).toEqual(['st1','st2']);
+ expect(actionChoicesForField('RETRY','id',extended,{}).map(x=>x.value)).toEqual(['st3']);
+ expect(actionChoicesForField('FAIL','reasonCode',extended,{}).map(x=>x.value)).toContain('OTHER');
+ expect(actionChoicesForField('PARTIAL','reasonCode',extended,{})).toHaveLength(7);
+});

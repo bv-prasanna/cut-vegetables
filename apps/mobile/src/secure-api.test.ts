@@ -1,5 +1,5 @@
-import {describe,it,expect} from 'vitest';
-import {validateApiBase,isSecureMobileRelease,screenPermissions,sizeDescription,nextQuantity,mobileStatusMessage} from './secure-api';
+import {describe,it,expect,vi} from 'vitest';
+import {validateApiBase,isSecureMobileRelease,screenPermissions,sizeDescription,nextQuantity,mobileStatusMessage,backend} from './secure-api';
 describe('secure mobile environment',()=>{
  it('requires an explicit API URL and HTTPS for public hosts',()=>{
   expect(()=>validateApiBase(undefined)).toThrow('EXPO_PUBLIC_API_URL');
@@ -61,5 +61,53 @@ describe('secure mobile environment',()=>{
  });
  it('formats a product size with correct unit',()=>{
   expect(sizeDescription({id:'a',sku:'POTATO',vegetable:'Potato',preparation:'DICED',size_kind:'numeric',size_number:'10',size_unit:'mm',size_label:null,image_url:'',price_paise_per_kg:4500,minimum_grams:500,increment_grams:250})).toBe('10 mm');
+ });
+});
+
+
+describe('secure mobile backend transport and error boundaries',()=>{
+ it('returns typed JSON from a successful response',async()=>{
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response(JSON.stringify({id:'order-1'}),{status:200,headers:{'Content-Type':'application/json'}})));
+  await expect(backend<{id:string}>('https://api.example.test','/v1/orders','jwt')).resolves.toEqual({id:'order-1'});
+  expect(fetch).toHaveBeenCalledWith('https://api.example.test/v1/orders',expect.objectContaining({
+   method:'GET',headers:{Authorization:'Bearer jwt'},body:undefined
+  }));
+  vi.unstubAllGlobals();
+ });
+ it('sends JSON content type and serialized body only when data is supplied',async()=>{
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response(JSON.stringify({ok:true}),{status:200})));
+  await backend('https://api.example.test','/v1/orders','jwt','POST',{quantity:500});
+  expect(fetch).toHaveBeenCalledWith('https://api.example.test/v1/orders',expect.objectContaining({
+   method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer jwt'},body:'{"quantity":500}'
+  }));
+  vi.unstubAllGlobals();
+ });
+ it('converts network failures into safe retry guidance',async()=>{
+  vi.stubGlobal('fetch',vi.fn().mockRejectedValue(new Error('socket ECONNREFUSED')));
+  await expect(backend('https://api.example.test','/v1/orders')).rejects.toMatchObject({
+   message:'Cannot reach FreshPrep. Check your network and retry.',status:0
+  });
+  vi.unstubAllGlobals();
+ });
+ it('maps server errors without exposing internal details',async()=>{
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response(JSON.stringify({error:'relation users does not exist'}),{status:500})));
+  await expect(backend('https://api.example.test','/v1/orders')).rejects.toMatchObject({
+   message:'FreshPrep is temporarily unavailable. Please retry shortly.',status:500
+  });
+  vi.unstubAllGlobals();
+ });
+ it('handles malformed successful responses as a gateway error',async()=>{
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('not-json',{status:200})));
+  await expect(backend('https://api.example.test','/v1/orders')).rejects.toMatchObject({
+   message:'Unexpected response. Please retry.',status:502
+  });
+  vi.unstubAllGlobals();
+ });
+ it('uses generic retry guidance for malformed error payloads',async()=>{
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('not-json',{status:403})));
+  await expect(backend('https://api.example.test','/v1/orders')).rejects.toMatchObject({
+   message:'Your account does not have permission to perform this action.',status:403
+  });
+  vi.unstubAllGlobals();
  });
 });
