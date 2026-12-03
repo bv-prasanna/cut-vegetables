@@ -3,21 +3,21 @@ import {apiRequest,FriendlyApiError} from './api-errors';
 import './offer-admin.css';
 type Offer={id:string;code:string;name:string;description:string|null;discount_type:'FIXED_PAISE'|'PERCENT_BPS';discount_value:number;minimum_subtotal_paise:number;max_discount_paise:number|null;starts_at:string;ends_at:string;max_redemptions:number|null;per_buyer_limit:number;status:string};
 export default function OfferAdmin({base,token,canApprove,onSessionExpired}:{base:string;token:string;canApprove:boolean;onSessionExpired:()=>void}){
- const [offers,setOffers]=useState<Offer[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
+ const [offers,setOffers]=useState<Offer[]>([]),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
  const [code,setCode]=useState(''),[name,setName]=useState(''),[description,setDescription]=useState('');
  const [type,setType]=useState<'FIXED_PAISE'|'PERCENT_BPS'>('PERCENT_BPS'),[value,setValue]=useState(''),[cap,setCap]=useState('');
  const [minimum,setMinimum]=useState('0'),[starts,setStarts]=useState(''),[ends,setEnds]=useState(''),[quota,setQuota]=useState(''),[perBuyer,setPerBuyer]=useState('1'),[stackingAllowed,setStackingAllowed]=useState(false);
  const call=useCallback(async<T,>(path:string,method='GET',payload?:unknown)=>apiRequest<T>(base,path,{token,method,payload}),[base,token]);
  const refresh=useCallback(async()=>setOffers(await call<Offer[]>('/v1/admin/offers')),[call]);
- useEffect(()=>{let live=true;void refresh().catch(e=>{if(live){if(e instanceof FriendlyApiError&&e.status===401)onSessionExpired();setError(e instanceof Error?e.message:'Unable to load offers');}});return()=>{live=false};},[refresh,onSessionExpired]);
+ useEffect(()=>{let live=true;void refresh().catch(e=>{if(live){if(e instanceof FriendlyApiError&&e.status===401)onSessionExpired();setError(e instanceof Error?e.message:'Unable to load offers');}}).finally(()=>{if(live)setLoading(false);});return()=>{live=false};},[refresh,onSessionExpired]);
  async function run(task:()=>Promise<unknown>,success:string){setBusy(true);setError('');setMessage('');try{await task();await refresh();setMessage(success);}catch(e){if(e instanceof FriendlyApiError&&e.status===401)onSessionExpired();setError(e instanceof Error?e.message:'Offer operation failed');}finally{setBusy(false);}}
  async function create(e:React.FormEvent){e.preventDefault();if(!starts||!ends||Number(value)<=0){setError('Enter valid discount value and offer dates.');return;}
   await run(()=>call('/v1/admin/offers','POST',{code,name,description:description||undefined,discountType:type,discountValue:type==='PERCENT_BPS'?Math.round(Number(value)*100):Math.round(Number(value)*100),maxDiscountPaise:type==='PERCENT_BPS'&&cap?Math.round(Number(cap)*100):undefined,minimumSubtotalPaise:Math.round(Number(minimum||0)*100),startsAt:new Date(starts).toISOString(),endsAt:new Date(ends).toISOString(),maxRedemptions:quota?Number(quota):undefined,perBuyerLimit:Number(perBuyer||1),stackingAllowed}),'Offer saved as draft. Activate it only after checking its dates and limits.');
   setCode('');setName('');setDescription('');setValue('');setCap('');setMinimum('0');setStarts('');setEnds('');setQuota('');setStackingAllowed(false);
  }
  async function status(id:string,next:'ACTIVE'|'PAUSED'|'EXPIRED'){await run(()=>call('/v1/admin/offers/'+id+'/status','PATCH',{status:next}),'Offer '+next.toLowerCase()+'.');}
- return <section className="fp-offers">
-  <header className="fp-offers-head"><div><span>COMMERCIAL CAMPAIGNS</span><h2>Offers & coupon codes</h2><p>Configure eligibility, validity and redemption limits. Discounts are calculated and enforced by the order API.</p></div><button type="button" disabled={busy} onClick={()=>void run(refresh,'Offer list refreshed.')}>↻ Refresh</button></header>
+ return <section className="fp-offers" aria-busy={busy||loading}>
+  <header className="fp-offers-head"><div><span>COMMERCIAL CAMPAIGNS</span><h2>Offers & coupon codes</h2><p>Configure eligibility, validity and redemption limits. Discounts are calculated and enforced by the order API.</p></div><button type="button" disabled={busy||loading} onClick={()=>void run(refresh,'Offer list refreshed.')}>↻ Refresh</button></header>
   {error&&<p className="fp-offers-error" role="alert">{error}</p>}{message&&<p className="fp-offers-message" role="status">{message}</p>}
   <div className="fp-offers-grid">
    <form className="fp-offers-form" onSubmit={e=>void create(e)}>
@@ -29,7 +29,7 @@ export default function OfferAdmin({base,token,canApprove,onSessionExpired}:{bas
     <div className="fp-offers-row"><label>Starts at<input required type="datetime-local" value={starts} onChange={e=>setStarts(e.target.value)}/></label><label>Ends at<input required type="datetime-local" value={ends} onChange={e=>setEnds(e.target.value)}/></label></div>
     <label className="fp-offers-check"><input type="checkbox" checked={stackingAllowed} onChange={e=>setStackingAllowed(e.target.checked)}/>Allow stacking with approved loyalty points</label>
     <div className="fp-offers-row"><label>Total redemption limit<input type="number" min="1" value={quota} onChange={e=>setQuota(e.target.value)} placeholder="Unlimited"/></label><label>Uses per customer<input required type="number" min="1" max="100" value={perBuyer} onChange={e=>setPerBuyer(e.target.value)}/></label></div>
-    <button type="submit" disabled={busy}>{busy?'Saving…':'Save offer draft'}</button>
+    <button type="submit" disabled={busy||loading}>{busy?'Saving…':'Save offer draft'}</button>
    </form>
    <section className="fp-offers-list"><header><h3>Offer register</h3><span>{offers.length} offers</span></header>
     {offers.map(o=><article key={o.id}><div className="fp-offers-card-top"><strong>{o.code}</strong><span className={'fp-offers-state '+o.status.toLowerCase()}>{o.status}</span></div>
@@ -38,7 +38,7 @@ export default function OfferAdmin({base,token,canApprove,onSessionExpired}:{bas
      <small>Minimum ₹{(Number(o.minimum_subtotal_paise)/100).toFixed(2)} · {o.max_redemptions??'Unlimited'} total uses · {o.per_buyer_limit} per customer</small>
      <div className="fp-offers-actions">{o.status==='DRAFT'&&canApprove&&<button disabled={busy} onClick={()=>void status(o.id,'ACTIVE')}>Activate</button>}{o.status==='ACTIVE'&&canApprove&&<button disabled={busy} onClick={()=>void status(o.id,'PAUSED')}>Pause</button>}{o.status==='PAUSED'&&canApprove&&<button disabled={busy} onClick={()=>void status(o.id,'ACTIVE')}>Reactivate</button>}</div>
     </article>)}
-    {!offers.length&&<p className="fp-offers-empty">No offers configured. Create a draft when commercial terms are approved.</p>}
+    {!offers.length&&<p className="fp-offers-empty">{loading?'Loading offers…':'No offers configured. Create a draft when commercial terms are approved.'}</p>}
    </section>
   </div>
  </section>;

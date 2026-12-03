@@ -9,9 +9,9 @@ describe('buyer contracts and price books workspace',()=>{
   expect(html).toContain('Create buyer contract');
   expect(html).toContain('Contract register');
   expect(html).toContain('Approved and proposed price rules');
-  expect(html).toContain('No price rules yet.');
+  expect(html).toContain('Loading price rules…');
   expect(html).toContain('Buyer quote requests');
-  expect(html).toContain('No buyer quote requests are waiting.');
+  expect(html).toContain('Loading buyer quote requests…');
  });
  it('does not expose approval actions before contract rules are loaded',()=>{
   const html=renderToStaticMarkup(<ContractAdmin base="/api" token="test-token" canManage={false} onSessionExpired={()=>{}}/>);

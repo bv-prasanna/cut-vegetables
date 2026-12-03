@@ -2,15 +2,13 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {describe,it,expect} from 'vitest';
 import SecureMarketingAdmin from './SecureMarketingAdmin';
-describe('secure marketing workspace UI',()=>{
- it('explains authenticated scheduling and accessible hero content requirements',()=>{
-  const html=renderToStaticMarkup(<SecureMarketingAdmin base="/api" token="test-token"/>);
-  expect(html).toContain('Marketing content management');
-  expect(html).toContain('Authenticated, scheduled content.');
-  expect(html).toContain('Publish hero banner');
-  expect(html).toContain('Image alt text');
-  expect(html).toContain('Publish announcement');
-  expect(html).toContain('No hero banners are configured.');
-  expect(html).toContain('No announcements are configured.');
+describe('secure marketing loading and access messaging',()=>{
+ it('does not present empty content registers before the first API response',()=>{
+  const html=renderToStaticMarkup(<SecureMarketingAdmin base="/api" token="test-token" onSessionExpired={()=>{}}/>);
+  expect(html).toContain('aria-busy="true"');
+  expect(html).toContain('Loading banners…');
+  expect(html).toContain('Loading announcements…');
+  expect(html).not.toContain('No hero banners are configured.');
+  expect(html).not.toContain('No announcements are configured.');
  });
 });

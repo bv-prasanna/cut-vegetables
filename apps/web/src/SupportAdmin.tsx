@@ -5,7 +5,7 @@ type Fulfilment={id:string;support_case_id:string;case_number:number;order_id:st
 type Props={base:string;token:string;canResolve:boolean;onSessionExpired:()=>void};
 export default function SupportAdmin({base,token,canResolve,onSessionExpired}:Props){
  const [cases,setCases]=useState<Case[]>([]),[fulfilment,setFulfilment]=useState<Fulfilment[]>([]),[fulfilmentNotes,setFulfilmentNotes]=useState<Record<string,string>>({}),[notes,setNotes]=useState<Record<string,string>>({}),[resolutionTypes,setResolutionTypes]=useState<Record<string,string>>({}),[fulfilmentQuantities,setFulfilmentQuantities]=useState<Record<string,Record<string,string>>>({});
- const [filter,setFilter]=useState('OPEN'),[loading,setLoading]=useState(false),[busy,setBusy]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [filter,setFilter]=useState('OPEN'),[loading,setLoading]=useState(true),[busy,setBusy]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const call=useCallback(async<T,>(path:string,method='GET',payload?:unknown):Promise<T>=>{
   try{return await apiRequest<T>(base,path,{token,method,payload});}
   catch(e){if(e instanceof FriendlyApiError&&e.status===401)onSessionExpired();throw e;}

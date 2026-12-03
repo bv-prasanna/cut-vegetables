@@ -10,7 +10,8 @@ describe('offer administration UI states',()=>{
   expect(html).toContain('New offers start as drafts');
   expect(html).toContain('calculated and enforced by the order API');
   expect(html).toContain('Save offer draft');
-  expect(html).toContain('No offers configured.');
+  expect(html).toContain('Loading offers…');
+  expect(html).not.toContain('No offers configured.');
  });
  it('keeps activation controls unavailable to non-approvers',()=>{
   const html=renderToStaticMarkup(<OfferAdmin {...props}/>);

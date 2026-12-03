@@ -16,13 +16,16 @@ export default function SecureMarketingAdmin({base,token,onSessionExpired}:Props
  const [noticeTitle,setNoticeTitle]=useState(''),[noticeBody,setNoticeBody]=useState('');
  const [noticeStart,setNoticeStart]=useState(defaultStart),[noticeEnd,setNoticeEnd]=useState(defaultEnd);
  const [urgency,setUrgency]=useState<'INFO'|'IMPORTANT'|'CRITICAL'>('INFO'),[priority,setPriority]=useState('0');
- const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
+ const [error,setError]=useState(''),[message,setMessage]=useState(''),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
  const load=useCallback(async()=>{
+  setLoading(true);
+  try{
   const [s,a]=await Promise.all([
    apiRequest<Slide[]>(base,'/v1/admin/marketing/slides',{token}),
    apiRequest<Announcement[]>(base,'/v1/admin/marketing/announcements',{token})
   ]);
   setSlides(s);setAnnouncements(a);
+  }finally{setLoading(false);}
  },[base,token]);
  useEffect(()=>{void load().catch(e=>setError(e instanceof Error?e.message:'Unable to load marketing content'));},[load]);
  async function run(task:()=>Promise<unknown>,success:string){
@@ -51,7 +54,7 @@ export default function SecureMarketingAdmin({base,token,onSessionExpired}:Props
   }}),'Announcement published and scheduled.');
   setNoticeTitle('');setNoticeBody('');
  }
- return <section className="fp-ops-workspace" aria-label="Secure marketing content management">
+ return <section className="fp-ops-workspace" aria-label="Secure marketing content management" aria-busy={busy||loading}>
   <div className="fp-ops-heading"><div><h3>Marketing content management</h3><p>Authenticated, scheduled content. Only active content inside its publication window is visible on the public storefront.</p></div><button className="fp-ops-refresh" type="button" onClick={()=>void load()} disabled={busy}>Refresh content</button></div>
   {error&&<p className="fp-ops-message error" role="alert">{error}</p>}{message&&<p className="fp-ops-message success" role="status">{message}</p>}
   <div className="fp-ops-grid">
@@ -84,8 +87,8 @@ export default function SecureMarketingAdmin({base,token,onSessionExpired}:Props
    </article>
   </div>
   <div className="fp-ops-grid">
-   <article className="fp-ops-action"><h4>Published and scheduled banners</h4>{slides.length?slides.map(s=><div className="fp-secure-line" key={s.id}><div><strong>{s.headline}</strong><div className="fp-ops-small">{s.active?'Active':'Archived'} · {new Date(s.startsAt).toLocaleString()} – {new Date(s.endsAt).toLocaleString()}</div></div><button className="fp-ops-refresh" disabled={busy||!s.active} onClick={()=>void run(()=>apiRequest(base,'/v1/admin/marketing/slides/'+s.id,{token,method:'DELETE'}),'Banner archived.')}>Archive</button></div>):<p className="fp-ops-empty">No hero banners are configured.</p>}</article>
-   <article className="fp-ops-action"><h4>Published and scheduled announcements</h4>{announcements.length?announcements.map(a=><div className="fp-secure-line" key={a.id}><div><strong>{a.title}</strong><div className="fp-ops-small">{a.urgency} · {a.active?'Active':'Archived'} · {new Date(a.startsAt).toLocaleString()} – {new Date(a.endsAt).toLocaleString()}</div></div><button className="fp-ops-refresh" disabled={busy||!a.active} onClick={()=>void run(()=>apiRequest(base,'/v1/admin/marketing/announcements/'+a.id,{token,method:'DELETE'}),'Announcement archived.')}>Archive</button></div>):<p className="fp-ops-empty">No announcements are configured.</p>}</article>
+   <article className="fp-ops-action"><h4>Published and scheduled banners</h4>{slides.length?slides.map(s=><div className="fp-secure-line" key={s.id}><div><strong>{s.headline}</strong><div className="fp-ops-small">{s.active?'Active':'Archived'} · {new Date(s.startsAt).toLocaleString()} – {new Date(s.endsAt).toLocaleString()}</div></div><button className="fp-ops-refresh" disabled={busy||!s.active} onClick={()=>void run(()=>apiRequest(base,'/v1/admin/marketing/slides/'+s.id,{token,method:'DELETE'}),'Banner archived.')}>Archive</button></div>):<p className="fp-ops-empty">{loading?'Loading banners…':'No hero banners are configured.'}</p>}</article>
+   <article className="fp-ops-action"><h4>Published and scheduled announcements</h4>{announcements.length?announcements.map(a=><div className="fp-secure-line" key={a.id}><div><strong>{a.title}</strong><div className="fp-ops-small">{a.urgency} · {a.active?'Active':'Archived'} · {new Date(a.startsAt).toLocaleString()} – {new Date(a.endsAt).toLocaleString()}</div></div><button className="fp-ops-refresh" disabled={busy||!a.active} onClick={()=>void run(()=>apiRequest(base,'/v1/admin/marketing/announcements/'+a.id,{token,method:'DELETE'}),'Announcement archived.')}>Archive</button></div>):<p className="fp-ops-empty">{loading?'Loading announcements…':'No announcements are configured.'}</p>}</article>
   </div>
  </section>;
 }

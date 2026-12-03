@@ -10,7 +10,8 @@ describe('support workspace access and status UI',()=>{
   expect(html).toContain('Supplier-side case queue');
   expect(html).toContain('Case status');
   expect(html).toContain('Refresh cases');
-  expect(html).toContain('No cases in this view');
+  expect(html).toContain('Loading cases…');
+  expect(html).not.toContain('No cases in this view');
  });
  it('does not render resolver-only resupply and replacement queue for read-only users',()=>{
   const html=renderToStaticMarkup(<SupportAdmin {...props}/>);
