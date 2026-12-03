@@ -24,7 +24,8 @@ describe('authenticated staff workboard query validation',()=>{
   const app=createTestApp({query} as unknown as Pool,roles);
   const response=await app.request(endpoint+'?date=2026-02-30');
   expect(response.status).toBe(400);
-  expect(await response.json()).toMatchObject({error:endpoint==='/ops/production-summary'?'Valid date YYYY-MM-DD is required':'Valid date and optional slotId are required'});
+  const expectedError=endpoint==='/ops/production-summary'?'Valid date YYYY-MM-DD is required':endpoint==='/ops/production-plan'?'Valid date YYYY-MM-DD and optional slotId are required':'Valid date and optional slotId are required';
+  expect(await response.json()).toMatchObject({error:expectedError});
   expect(query).not.toHaveBeenCalled();
  });
  it('accepts a real leap day and executes the production summary query',async()=>{
