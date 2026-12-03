@@ -39,6 +39,9 @@ async function mockApi(page:Page,roles:string[]|null){
   if(p==='/v1/quotes')return ok(mockQuote?[mockQuote]:[]);
   if(p==='/v1/support/cases'&&req.method()==='POST')return ok({id:'77777777-7777-4777-8777-777777777777',caseNumber:1},201);
   if(p==='/v1/support/cases')return ok([]);
+  if(p==='/v1/support/fulfilment')return ok([]);
+  if(p.startsWith('/v1/support/fulfilment/'))return ok({status:'IN_PROGRESS'});
+  if(p==='/v1/finance/statements/me')return ok({entries:[],closingBalancePaise:0,currency:'INR'});
   if(p==='/v1/finance/invoices')return ok([]);
   if(p==='/v1/finance/ready-orders')return ok([]);
   if(p==='/v1/finance/summary')return ok({invoices:{invoice_count:0,invoiced_paise:0,outstanding_paise:0},receipts:{received_paise:0,receipt_count:0},credits:{approved_credit_paise:0},taxInvoiceIssuingEnabled:false});
