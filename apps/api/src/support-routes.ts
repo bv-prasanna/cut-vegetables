@@ -61,8 +61,50 @@ export function createSupportRoutes(pool:Pool){
    if(['RESOLVED','REJECTED'].includes(state)&&(!resolutionNote||resolutionNote.length<5))throw new BusinessFailure(422,'A clear resolution note of at least 5 characters is required');
    const terminal=['RESOLVED','REJECTED','CLOSED'].includes(state);
    const q=await tx.query('UPDATE support_cases SET state=$3,resolution_note=COALESCE($4,resolution_note),assigned_to=COALESCE(assigned_to,$5),resolved_by=CASE WHEN $6 THEN $5 ELSE resolved_by END,resolved_at=CASE WHEN $6 THEN now() ELSE resolved_at END,resolution_type=COALESCE($7,resolution_type),updated_at=now() WHERE id=$1 AND producer_organization_id=$2 RETURNING id,case_number,order_id,state,resolution_note,resolution_type,updated_at',[id.data,org,state,resolutionNote??null,c.get('userId'),terminal,resolutionType??null]);
+   if(state==='RESOLVED'&&(resolutionType==='RESUPPLY'||resolutionType==='REPLACEMENT')){
+    const lines=await tx.query(`SELECT oi.variant_id,oi.grams,pv.sku,v.name AS vegetable,pv.method_code AS preparation
+     FROM order_items oi JOIN product_variants pv ON pv.id=oi.variant_id JOIN vegetables v ON v.id=pv.vegetable_id
+     WHERE oi.order_id=$1 ORDER BY v.name,pv.sku`,[q.rows[0].order_id]);
+    if(!lines.rowCount)throw new BusinessFailure(409,'The original order has no item lines to prepare a resupply or replacement');
+    await tx.query(`INSERT INTO support_fulfilment_actions(support_case_id,buyer_organization_id,producer_organization_id,order_id,action_type,item_snapshot,created_by)
+     VALUES($1,$2,$3,$4,$5,$6::jsonb,$7) ON CONFLICT(support_case_id) DO NOTHING`,
+     [id.data,current.rows[0].buyer_organization_id,org,q.rows[0].order_id,resolutionType,JSON.stringify(lines.rows),c.get('userId')]);
+    await notifyOrganization(tx,org,['SUPERADMIN','ADMIN','SALES'],'SUPPORT','Resupply / replacement task created','An approved support case now requires fulfilment. Assign operations and record completion.','SUPPORT_FULFILMENT',id.data,'SUPPORT_FULFILMENT_CREATED:'+id.data,{caseId:id.data,actionType:resolutionType});
+   }
    await recordEvent(tx,org,c.get('userId'),systemEvent('SUPPORT_CASE_'+state,'SUPPORT_CASE',id.data),'SUPPORT_CASE_'+state,'SUPPORT_CASE',id.data);
    await notifyOrganization(tx,current.rows[0].buyer_organization_id,['CUSTOMER_ADMIN','CUSTOMER_BUYER'],'SUPPORT','Support case updated','Your support case status is now '+state.replaceAll('_',' ').toLowerCase()+'. '+(resolutionNote??''),'SUPPORT_CASE',id.data,'SUPPORT_CASE_STATUS:'+id.data+':'+state,{state});
+   return q.rows[0];
+  });
+  return c.json(result);
+ });
+ app.get('/support/fulfilment',async c=>{
+  if(!canAny(c.get('roles'),'support:resolve'))throw new BusinessFailure(403,'Only authorised support staff can view fulfilment tasks');
+  const q=await pool.query(`SELECT a.id,a.support_case_id,sc.case_number,a.order_id,a.action_type,a.status,a.item_snapshot,
+   a.completion_note,a.created_at,a.updated_at,a.completed_at
+   FROM support_fulfilment_actions a JOIN support_cases sc ON sc.id=a.support_case_id
+   WHERE a.producer_organization_id=$1 ORDER BY CASE a.status WHEN 'PENDING' THEN 0 WHEN 'IN_PROGRESS' THEN 1 ELSE 2 END,a.created_at`,[c.get('organizationId')]);
+  return c.json(q.rows);
+ });
+ app.patch('/support/fulfilment/:id',async c=>{
+  if(!canAny(c.get('roles'),'support:resolve'))throw new BusinessFailure(403,'Only authorised support staff can update fulfilment tasks');
+  const id=uuid.safeParse(c.req.param('id'));if(!id.success)throw new BusinessFailure(400,'Invalid fulfilment task ID');
+  const input=z.object({status:z.enum(['IN_PROGRESS','COMPLETED','CANCELLED']),completionNote:z.string().trim().min(5).max(2000).optional()}).safeParse(await c.req.json().catch(()=>null));
+  if(!input.success)throw new BusinessFailure(400,'Select a valid fulfilment status and provide a completion note when required');
+  const result=await inTransaction(pool,async tx=>{
+   const current=await tx.query('SELECT id,status,support_case_id,buyer_organization_id FROM support_fulfilment_actions WHERE id=$1 AND producer_organization_id=$2 FOR UPDATE',[id.data,c.get('organizationId')]);
+   if(!current.rowCount)throw new BusinessFailure(404,'Fulfilment task not found');
+   const prior=current.rows[0].status,next=input.data.status;
+   if(prior==='COMPLETED'||prior==='CANCELLED')throw new BusinessFailure(409,'This fulfilment task is already terminal');
+   if(next==='COMPLETED'&&!input.data.completionNote)throw new BusinessFailure(422,'Record what was resupplied or replaced before completing this task');
+   if(next==='CANCELLED'&&(!input.data.completionNote||input.data.completionNote.length<5))throw new BusinessFailure(422,'A cancellation reason of at least 5 characters is required');
+   if(next==='IN_PROGRESS'&&prior!=='PENDING')throw new BusinessFailure(409,'Only pending fulfilment tasks can be started');
+   const q=await tx.query(`UPDATE support_fulfilment_actions SET status=$3,completion_note=COALESCE($4,completion_note),
+    completed_by=CASE WHEN $3='COMPLETED' THEN $5 ELSE completed_by END,
+    completed_at=CASE WHEN $3='COMPLETED' THEN now() ELSE completed_at END,updated_at=now()
+    WHERE id=$1 AND producer_organization_id=$2 RETURNING id,support_case_id,order_id,action_type,status,completion_note,completed_at`,
+    [id.data,c.get('organizationId'),next,input.data.completionNote??null,c.get('userId')]);
+   await recordEvent(tx,c.get('organizationId'),c.get('userId'),systemEvent('SUPPORT_FULFILMENT_'+next,'SUPPORT_FULFILMENT',id.data),'SUPPORT_FULFILMENT_'+next,'SUPPORT_FULFILMENT',id.data);
+   await notifyOrganization(tx,current.rows[0].buyer_organization_id,['CUSTOMER_ADMIN','CUSTOMER_BUYER'],'SUPPORT','Replacement / resupply progress updated','Your approved replacement or resupply is '+next.replaceAll('_',' ').toLowerCase()+'. '+(input.data.completionNote??''),'SUPPORT_FULFILMENT',id.data,'SUPPORT_FULFILMENT_STATUS:'+id.data+':'+next,{status:next});
    return q.rows[0];
   });
   return c.json(result);
