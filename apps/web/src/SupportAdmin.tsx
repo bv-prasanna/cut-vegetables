@@ -1,10 +1,10 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {apiRequest,FriendlyApiError} from './api-errors';
-type Case={id:string;case_number:number|string;order_id:string;buyer_organization_id?:string;kitchen_id?:string;category:string;description:string;requested_resolution:string|null;state:string;resolution_note:string|null;resolution_type?:string|null;created_at:string;updated_at:string};
+type Case={id:string;case_number:number|string;order_id:string;buyer_organization_id?:string;kitchen_id?:string;category:string;description:string;requested_resolution:string|null;state:string;resolution_note:string|null;resolution_type?:string|null;order_items?:{variant_id:string;grams:number;sku:string;vegetable:string;preparation:string}[];created_at:string;updated_at:string};
 type Fulfilment={id:string;support_case_id:string;case_number:number;order_id:string;action_type:'RESUPPLY'|'REPLACEMENT';status:'PENDING'|'IN_PROGRESS'|'COMPLETED'|'CANCELLED';item_snapshot:{sku:string;vegetable:string;preparation:string;grams:number}[];completion_note:string|null;created_at:string;completed_at:string|null};
 type Props={base:string;token:string;canResolve:boolean;onSessionExpired:()=>void};
 export default function SupportAdmin({base,token,canResolve,onSessionExpired}:Props){
- const [cases,setCases]=useState<Case[]>([]),[fulfilment,setFulfilment]=useState<Fulfilment[]>([]),[fulfilmentNotes,setFulfilmentNotes]=useState<Record<string,string>>({}),[notes,setNotes]=useState<Record<string,string>>({}),[resolutionTypes,setResolutionTypes]=useState<Record<string,string>>({});
+ const [cases,setCases]=useState<Case[]>([]),[fulfilment,setFulfilment]=useState<Fulfilment[]>([]),[fulfilmentNotes,setFulfilmentNotes]=useState<Record<string,string>>({}),[notes,setNotes]=useState<Record<string,string>>({}),[resolutionTypes,setResolutionTypes]=useState<Record<string,string>>({}),[fulfilmentQuantities,setFulfilmentQuantities]=useState<Record<string,Record<string,string>>>({});
  const [filter,setFilter]=useState('OPEN'),[loading,setLoading]=useState(false),[busy,setBusy]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const call=useCallback(async<T,>(path:string,method='GET',payload?:unknown):Promise<T>=>{
   try{return await apiRequest<T>(base,path,{token,method,payload});}
@@ -23,7 +23,16 @@ export default function SupportAdmin({base,token,canResolve,onSessionExpired}:Pr
   const resolutionType=resolutionTypes[item.id];
   if(state==='RESOLVED'&&!resolutionType){setError('Select a resolution outcome before resolving this case.');return;}
   setBusy(item.id);setError('');setNotice('');
-  try{await call('/v1/support/cases/'+item.id,'PATCH',{state,resolutionNote:note||undefined,resolutionType:state==='RESOLVED'?resolutionType:undefined});
+  const fulfilmentItems=state==='RESOLVED'&&(resolutionType==='RESUPPLY'||resolutionType==='REPLACEMENT')
+   ?(item.order_items||[]).filter(line=>Number(fulfilmentQuantities[item.id]?.[line.variant_id]||0)>0)
+     .map(line=>({variantId:line.variant_id,grams:Number(fulfilmentQuantities[item.id]?.[line.variant_id])})):undefined;
+  if(state==='RESOLVED'&&(resolutionType==='RESUPPLY'||resolutionType==='REPLACEMENT')&&!fulfilmentItems?.length){
+   setError('Enter a positive quantity for at least one affected order item.');return;
+  }
+  if(fulfilmentItems?.some(line=>!Number.isInteger(line.grams)||line.grams<1)){
+   setError('Affected item quantities must be whole grams greater than zero.');return;
+  }
+  try{await call('/v1/support/cases/'+item.id,'PATCH',{state,resolutionNote:note||undefined,resolutionType:state==='RESOLVED'?resolutionType:undefined,fulfilmentItems});
    setNotice('Case #'+item.case_number+' updated to '+state.replaceAll('_',' ').toLowerCase()+'.');await load();
   }catch(e){setError(e instanceof Error?e.message:'Unable to update support case');}
   finally{setBusy('');}
@@ -58,6 +67,13 @@ export default function SupportAdmin({base,token,canResolve,onSessionExpired}:Pr
   <div className="fp-support-case-list">{filtered.map(item=><article key={item.id}>
    <header><div><strong>Case #{item.case_number} · {item.category.replaceAll('_',' ')}</strong><small>Order {item.order_id.slice(0,12)} · {new Date(item.created_at).toLocaleString('en-IN')}</small></div><span className={'fp-support-state state-'+item.state.toLowerCase()}>{item.state.replaceAll('_',' ')}</span></header>
    <p>{item.description}</p>{item.requested_resolution&&<p><b>Buyer request:</b> {item.requested_resolution}</p>}
+   {canResolve&&['RESUPPLY','REPLACEMENT'].includes(resolutionTypes[item.id]||item.resolution_type||'')&&<fieldset className="fp-support-items"><legend>Select affected items and quantity to fulfil</legend>
+    {(item.order_items||[]).map(line=><label key={line.variant_id}><span>{line.vegetable} · {line.preparation} · {line.sku}<small>Ordered: {Number(line.grams).toLocaleString('en-IN')} g</small></span>
+     <input type="number" min="0" max={line.grams} step="1" value={fulfilmentQuantities[item.id]?.[line.variant_id]||''} placeholder="0 g"
+      onChange={e=>setFulfilmentQuantities(old=>({...old,[item.id]:{...(old[item.id]||{}),[line.variant_id]:e.target.value}}))}/>
+    </label>)}
+    {!(item.order_items||[]).length&&<p>Original order item details are unavailable. Review the order before approving this replacement.</p>}
+   </fieldset>}
    {item.resolution_note&&<p className="fp-support-resolution"><b>Decision:</b> {item.resolution_note}</p>}
    {canResolve&&!['RESOLVED','REJECTED','CLOSED'].includes(item.state)&&<div className="fp-support-decision">
     <label>Resolution outcome<select value={resolutionTypes[item.id]||''} onChange={e=>setResolutionTypes(old=>({...old,[item.id]:e.target.value}))}><option value="">Select outcome</option><option value="RESUPPLY">Resupply missing items</option><option value="REPLACEMENT">Replacement</option><option value="CREDIT_NOTE">Credit note</option><option value="REFUND">Refund</option><option value="NO_ACTION">No further action</option></select></label>
