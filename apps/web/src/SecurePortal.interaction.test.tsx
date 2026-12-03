@@ -13,7 +13,7 @@ describe('secure portal sign-in interactions',()=>{
   fireEvent.change(screen.getByLabelText('Email address'),{target:{value:'operator@example.com'}});
   fireEvent.change(screen.getByLabelText('Password'),{target:{value:'wrong-password'}});
   fireEvent.change(screen.getByLabelText(/Organisation ID/),{target:{value:'22222222-2222-4222-8222-222222222222'}});
-  fireEvent.submit(screen.getByRole('button',{name:'Sign in securely'}).closest('form')!);
+  fireEvent.submit(screen.getByRole('button',{name:/Sign in securely/}).closest('form')!);
   expect((await screen.findByRole('alert')).textContent).toContain('Email, password or organisation ID is incorrect.');
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(String(fetchMock.mock.calls[0][0])).toContain('/auth/login');
