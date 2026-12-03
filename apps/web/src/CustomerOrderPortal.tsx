@@ -15,6 +15,7 @@ type Schedule={id:string;kitchen_id:string;slot_id:string;frequency:string;weekd
 type SupportCase={id:string;case_number:number|string;order_id:string;category:string;description:string;requested_resolution?:string|null;state:string;resolution_note?:string|null;created_at:string};
 type CustomerRefund={id:string;refund_number:number;amount_paise:number;method:string;status:string;reason:string;external_reference:string|null;created_at:string;refunded_at:string|null};
 type DeliveryAttempt={id:string;attempt_number:number;outcome:'FAILED'|'PARTIAL';reason_code:string;notes:string;delivered_grams:string|number;occurred_at:string};
+type Statement={entries:{entry_date:string;entry_type:string;reference:string;description:string;debit_paise:number;credit_paise:number;balance_paise:number}[];closingBalancePaise:number};
 type Props={token:string;base:string;roles:string[];onLogout:()=>void};
 const money=(p:number)=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(p/100);
 const dayNames=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
@@ -44,6 +45,7 @@ export default function CustomerOrderPortal({token,base,roles,onLogout}:Props){
  const [products,setProducts]=useState<Product[]>([]),[kitchens,setKitchens]=useState<Kitchen[]>([]),[slots,setSlots]=useState<Slot[]>([]);
  const [orders,setOrders]=useState<Order[]>([]),[schedules,setSchedules]=useState<Schedule[]>([]),[quotes,setQuotes]=useState<Quote[]>([]),[supportCases,setSupportCases]=useState<SupportCase[]>([]),[customerRefunds,setCustomerRefunds]=useState<CustomerRefund[]>([]);
  const [deliveryAttempts,setDeliveryAttempts]=useState<Record<string,DeliveryAttempt[]>>({});
+  const [statement,setStatement]=useState<Statement|null>(null);
  const [supportOrder,setSupportOrder]=useState(''),[supportCategory,setSupportCategory]=useState('QUALITY'),[supportDescription,setSupportDescription]=useState(''),[supportResolution,setSupportResolution]=useState('');
  const [wallet,setWallet]=useState<{balancePoints:number;programActive:boolean;paisePerPoint:number|null;minimumRedeemPoints:number|null;maximumDiscountBps:number|null;entries:{entry_type:string;points_delta:number;note:string|null;created_at:string}[]}|null>(null);
  const [view,setView]=useState<'Order'|'Recurring'|'History'>('Order');
@@ -68,11 +70,11 @@ export default function CustomerOrderPortal({token,base,roles,onLogout}:Props){
  const refresh=useCallback(async()=>{
   setBusy(true);setError('');
   try{
-   const [k,s,o,r,q,sc,refunds]=await Promise.all([
+   const [k,s,o,r,q,sc,refunds,accountStatement]=await Promise.all([
     call<Kitchen[]>('/v1/kitchens'),call<Slot[]>('/v1/delivery-slots'),
-    call<Order[]>('/v1/orders'),call<Schedule[]>('/v1/recurrences'),call<Quote[]>('/v1/quotes'),call<SupportCase[]>('/v1/support/cases'),call<CustomerRefund[]>('/v1/finance/refunds/me')
+    call<Order[]>('/v1/orders'),call<Schedule[]>('/v1/recurrences'),call<Quote[]>('/v1/quotes'),call<SupportCase[]>('/v1/support/cases'),call<CustomerRefund[]>('/v1/finance/refunds/me'),call<Statement>('/v1/finance/statements/me')
    ]);
-   setKitchens(k);setSlots(s);setOrders(o);setSchedules(r);setQuotes(q);setSupportCases(sc);setCustomerRefunds(refunds);
+   setKitchens(k);setSlots(s);setOrders(o);setSchedules(r);setQuotes(q);setSupportCases(sc);setCustomerRefunds(refunds);setStatement(accountStatement);
    setSupportOrder(old=>o.some(x=>x.id===old)?old:(o.find(x=>x.state==='DELIVERED')?.id||o[0]?.id||''));
    setKitchen(old=>k.some(x=>x.id===old)?old:k[0]?.id||'');
    if(!k.length)setProducts([]);
@@ -239,7 +241,14 @@ async function setScheduleState(s:Schedule,state:'ACTIVE'|'PAUSED'|'CANCELLED'){
   {customerRefunds.map(item=><article key={item.id}><div><strong>Refund #{item.refund_number}</strong><small>{money(item.amount_paise)} · {item.method} · {new Date(item.created_at).toLocaleDateString('en-IN')}</small><p>{item.reason}</p>{item.external_reference&&<small>Reference: {item.external_reference}</small>}</div><span className={'fp-customer-refund-state '+item.status.toLowerCase()}>{item.status.replaceAll('_',' ')}</span></article>)}
   {!customerRefunds.length&&<p>No refund requests yet.</p>}
  </section>
- <section className="fp-customer-wallet"><div><span>LOYALTY WALLET</span><h3>Rewards balance</h3><strong>{wallet?.programActive?wallet.balancePoints.toLocaleString('en-IN')+' points':'Not enrolled yet'}</strong><p>{wallet?.programActive?'Points are earned after successful delivery. Programme redemption rules are controlled by FreshPrep.':'A rewards programme has not been activated for this supplier.'}</p></div>{wallet&&wallet.entries.length>0&&<div className="fp-customer-wallet-ledger">{wallet.entries.slice(0,4).map((entry,index)=><article key={index}><b>{entry.entry_type.replaceAll('_',' ')}</b><span>{entry.points_delta>0?'+':''}{entry.points_delta} pts</span><small>{entry.note||new Date(entry.created_at).toLocaleDateString('en-IN')}</small></article>)}</div>}</section>
+ <section className="fp-customer-statement"><header><h3>Account statement</h3><strong>Closing balance {money(statement?.closingBalancePaise||0)}</strong></header>
+   <p>Invoices, received payments, approved credits and completed refunds across your supplier accounts.</p>
+   {statement?.entries.length? <div className="fp-customer-statement-list">{statement.entries.map((entry,index)=><article key={entry.entry_type+'-'+entry.reference+'-'+index}>
+    <div><b>{entry.entry_type.replaceAll('_',' ')}</b><small>{entry.entry_date} · {entry.description}</small></div>
+    <div className="fp-customer-statement-amounts">{entry.debit_paise>0&&<span>Dr {money(entry.debit_paise)}</span>}{entry.credit_paise>0&&<span>Cr {money(entry.credit_paise)}</span>}<small>Balance {money(entry.balance_paise)}</small></div>
+   </article>)}</div>:<p>No account transactions have been recorded yet.</p>}
+  </section>
+  <section className="fp-customer-wallet"><div><span>LOYALTY WALLET</span><h3>Rewards balance</h3><strong>{wallet?.programActive?wallet.balancePoints.toLocaleString('en-IN')+' points':'Not enrolled yet'}</strong><p>{wallet?.programActive?'Points are earned after successful delivery. Programme redemption rules are controlled by FreshPrep.':'A rewards programme has not been activated for this supplier.'}</p></div>{wallet&&wallet.entries.length>0&&<div className="fp-customer-wallet-ledger">{wallet.entries.slice(0,4).map((entry,index)=><article key={index}><b>{entry.entry_type.replaceAll('_',' ')}</b><span>{entry.points_delta>0?'+':''}{entry.points_delta} pts</span><small>{entry.note||new Date(entry.created_at).toLocaleDateString('en-IN')}</small></article>)}</div>}</section>
  <section className="fp-customer-support"><h3>Support, complaints & returns</h3>
  {canWrite&&<div className="fp-customer-support-form">
   <label>Order<select value={supportOrder} onChange={e=>setSupportOrder(e.target.value)}><option value="">Choose an order</option>{orders.map(o=><option key={o.id} value={o.id}>{o.id.slice(0,12)} · {o.delivery_date} · {o.state}</option>)}</select></label>
