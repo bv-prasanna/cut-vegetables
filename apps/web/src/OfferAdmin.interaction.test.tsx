@@ -18,7 +18,7 @@ describe('offer administration interactions',()=>{
    .mockResolvedValueOnce(response({id:offer.id,status:'ACTIVE'}))
    .mockResolvedValueOnce(response([{...offer,status:'ACTIVE'}]));
   vi.stubGlobal('fetch',fetchMock);
-  render(<OfferAdmin base="/api" token="test-token" canApprove onSessionExpired={()=>{}}/>);
+  render(<OfferAdmin base="/api" token="test-token" canApprove={true} onSessionExpired={()=>{}}/>);
   await screen.findByText('WELCOME10');
   fireEvent.click(screen.getByRole('button',{name:'Activate'}));
   await screen.findByRole('status');
@@ -35,7 +35,7 @@ describe('offer administration interactions',()=>{
   await screen.findByText(/No offers configured/);
   const button=screen.getByRole('button',{name:'Save offer draft'});
   fireEvent.submit(button.closest('form')!);
-  expect(await screen.findByRole('alert')).toHaveTextContent('Enter valid discount value and offer dates.');
+  expect((await screen.findByRole('alert')).textContent).toContain('Enter valid discount value and offer dates.');
   expect(fetchMock).toHaveBeenCalledTimes(1);
  });
 });
