@@ -2,8 +2,9 @@ import {Hono} from 'hono';
 import {z} from 'zod';
 import type {Pool} from 'pg';
 import {canAny,type Role} from './authorization.js';
+import {isoLocalDate} from './validation.js';
 type Env={Variables:{userId:string;organizationId:string;roles:Role[]}};
-const querySchema=z.object({date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),slotId:z.string().uuid().optional()});
+const querySchema=z.object({date:isoLocalDate,slotId:z.string().uuid().optional()});
 const toNumber=(v:unknown)=>Number(v??0);
 const reject=(message:string)=>({error:message});
 export function createStaffBoardRoutes(pool:Pool){
