@@ -12,6 +12,7 @@ import {todayInIndia} from './work-queue';
 import {backend,firstAllowedScreen,screenPermissions,sizeDescription,validateApiBase,
  type Session,type Identity,type CatalogueVariant,type Kitchen,type DeliverySlot,type Order,type StaffBoardRow} from './secure-api';
 
+type MobileOrderDetail={id:string;kitchen_name:string;slot_label:string;delivery_date:string;state:string;subtotal_paise:number|string;delivery_fee_paise:number|string;discount_paise:number|string;total_paise:number|string;items:{variant_id:string;grams:number|string;price_paise_per_kg:number|string;line_total_paise:number|string;sku:string;vegetable:string;preparation:string;size_kind:string;size_number:number|string|null;size_unit:string|null;size_label:string|null}[];packUnits:{id:string;label_code:string;net_grams:number|string;packed_at:string;use_by:string;batch_state:string}[];delivery:{delivery_status:string;run_status:string;received_by:string|null;proof_received_at:string|null;proof_note:string|null;completed_at:string|null}|null};
 type Fields=Record<string,string>;
 type Recurrence={id:string;state:string;frequency:string;start_date:string;weekdays:number[];slot_id:string};
 type SupportCase={id:string;case_number:number|string;order_id:string;category:string;description:string;requested_resolution:string|null;state:string;resolution_note:string|null;created_at:string};
@@ -92,6 +93,7 @@ function AuthenticatedMobile(){
  const [session,setSession]=useState<Session|null>(null),[identity,setIdentity]=useState<Identity|null>(null);
  const [screen,setScreen]=useState('Home'),[loading,setLoading]=useState(false),[error,setError]=useState('');
  const [data,setData]=useState<unknown[]>([]),[date,setDate]=useState(todayInIndia());
+ const [selectedOrderDetail,setSelectedOrderDetail]=useState<MobileOrderDetail|null>(null),[orderDetailLoading,setOrderDetailLoading]=useState(false),[orderDetailError,setOrderDetailError]=useState('');
  const [actionOptions,setActionOptions]=useState<ActionOptions>(emptyActionOptions);
  const [catalogue,setCatalogue]=useState<CatalogueVariant[]>([]),[kitchens,setKitchens]=useState<Kitchen[]>([]),[slots,setSlots]=useState<DeliverySlot[]>([]);
  const [cart,setCart]=useState<Record<string,number>>({}),[kitchenId,setKitchenId]=useState(''),[slotId,setSlotId]=useState('');
@@ -122,6 +124,13 @@ function AuthenticatedMobile(){
    throw e;
   }
  },[base,session]);
+ async function loadOrderDetail(orderId:string){
+  if(selectedOrderDetail?.id===orderId){setSelectedOrderDetail(null);setOrderDetailError('');return;}
+  setOrderDetailLoading(true);setOrderDetailError('');
+  try{const detail=await call<MobileOrderDetail>('/v1/orders/'+encodeURIComponent(orderId));setSelectedOrderDetail(detail);}
+  catch(e){setOrderDetailError(e instanceof Error?e.message:'Unable to load order details.');}
+  finally{setOrderDetailLoading(false);}
+ }
  async function login(){
   if(!base)return;
   setLoading(true);setError('');
@@ -133,7 +142,7 @@ function AuthenticatedMobile(){
   finally{setLoading(false);}
  }
  async function logout(){
-  const token=session?.accessToken;orderIntent.current=null;setSession(null);setIdentity(null);setData([]);setActionOptions(emptyActionOptions);setCart({});setPassword('');
+  const token=session?.accessToken;orderIntent.current=null;setSession(null);setIdentity(null);setData([]);setSelectedOrderDetail(null);setOrderDetailError('');setActionOptions(emptyActionOptions);setCart({});setPassword('');
   if(token)await backend(base,'/v1/logout',token,'POST').catch(()=>{});
  }
  const refresh=useCallback(async()=>{
@@ -442,6 +451,43 @@ function AuthenticatedMobile(){
    </View>
   </>}
 
+  {screen==='Orders'&&<View style={styles.card}>
+   <Text style={styles.heading}>Order history and details</Text>
+   {data.filter((row):row is Order=>!!row&&typeof row==='object'&&'id' in row).map(order=><View key={order.id} style={styles.detail}>
+    <View style={{flex:1}}>
+     <Text style={styles.item}>Order {order.id.slice(0,8)} · {order.state.replaceAll('_',' ')}</Text>
+     <Text style={styles.muted}>Delivery date {order.delivery_date}</Text>
+     <Btn text={selectedOrderDetail?.id===order.id?'Hide details':'View order details'} secondary disabled={orderDetailLoading} onPress={()=>void loadOrderDetail(order.id)}/>
+     {selectedOrderDetail?.id===order.id&&<View style={styles.card}>
+      <Text style={styles.item}>{selectedOrderDetail.kitchen_name} · {selectedOrderDetail.slot_label}</Text>
+      <Text style={styles.muted}>Delivery {selectedOrderDetail.delivery_date} · {selectedOrderDetail.state.replaceAll('_',' ')}</Text>
+      {selectedOrderDetail.items.map((item,index)=><View key={item.variant_id+'-'+index} style={styles.detail}>
+       <View style={{flex:1}}><Text style={styles.item}>{item.vegetable} · {item.preparation.replaceAll('_',' ')}</Text>
+        <Text style={styles.muted}>{item.size_kind==='numeric'?(item.size_number||'')+' '+(item.size_unit||''):(item.size_label||'')} · SKU {item.sku} · {kg(item.grams)}</Text>
+        <Text style={styles.value}>₹{(Number(item.line_total_paise)/100).toFixed(2)} · ₹{(Number(item.price_paise_per_kg)/100).toFixed(2)}/kg</Text>
+       </View>
+      </View>)}
+      <Text style={styles.muted}>Subtotal ₹{(Number(selectedOrderDetail.subtotal_paise)/100).toFixed(2)} · Delivery ₹{(Number(selectedOrderDetail.delivery_fee_paise)/100).toFixed(2)} · Discount ₹{(Number(selectedOrderDetail.discount_paise)/100).toFixed(2)}</Text>
+      <Text style={styles.heading}>Total ₹{(Number(selectedOrderDetail.total_paise)/100).toFixed(2)}</Text>
+      {selectedOrderDetail.packUnits.map(pack=><View key={pack.id} style={styles.detail}>
+       <View style={{flex:1}}><Text style={styles.item}>Pack {pack.label_code} · {kg(pack.net_grams)}</Text>
+        <Text style={styles.muted}>Use by {new Date(pack.use_by).toLocaleString('en-IN')} · {pack.batch_state}</Text>
+       </View>
+      </View>)}
+      {selectedOrderDetail.delivery&&<View style={styles.card}>
+       <Text style={styles.item}>Delivery proof · {selectedOrderDetail.delivery.delivery_status.replaceAll('_',' ')}</Text>
+       <Text style={styles.muted}>Run status: {selectedOrderDetail.delivery.run_status}</Text>
+       {!!selectedOrderDetail.delivery.received_by&&<Text style={styles.muted}>Received by: {selectedOrderDetail.delivery.received_by}</Text>}
+       {!!selectedOrderDetail.delivery.proof_note&&<Text style={styles.muted}>Note: {selectedOrderDetail.delivery.proof_note}</Text>}
+       {!!selectedOrderDetail.delivery.proof_received_at&&<Text style={styles.muted}>Proof time: {new Date(selectedOrderDetail.delivery.proof_received_at).toLocaleString('en-IN')}</Text>}
+      </View>}
+     </View>}
+    </View>
+   </View>)}
+   {!data.length&&<Text style={styles.muted}>No orders are available yet.</Text>}
+   {orderDetailLoading&&<ActivityIndicator color={palette.green}/>}
+   {!!orderDetailError&&<Text style={styles.error} accessibilityRole="alert">{orderDetailError}</Text>}
+  </View>}
   {screen==='Orders'&&Object.entries(deliveryAttemptHistory).some(([,attempts])=>attempts.length>0)&&<View style={styles.card}>
     <Text style={styles.heading}>Delivery updates</Text>
     {Object.entries(deliveryAttemptHistory).filter(([,attempts])=>attempts.length>0).map(([orderId,attempts])=><View key={orderId} style={styles.detail}>
