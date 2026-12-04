@@ -7,6 +7,7 @@ import {validateOperationInput} from './operation-validation';
 import {searchCuts,basketTotals} from './catalog-view';
 import {checkoutError,fingerprintOrder} from './checkout-validation';
 import {nextQuantity} from './secure-api';
+import {orderDetailTotals} from './order-detail';
 import {actionChoicesForField,isActionChoiceField,emptyActionOptions,type ActionOptions,type ActionMutation} from './action-choices';
 import {todayInIndia} from './work-queue';
 import {backend,firstAllowedScreen,screenPermissions,sizeDescription,validateApiBase,
@@ -127,7 +128,7 @@ function AuthenticatedMobile(){
  async function loadOrderDetail(orderId:string){
   if(selectedOrderDetail?.id===orderId){setSelectedOrderDetail(null);setOrderDetailError('');return;}
   setOrderDetailLoading(true);setOrderDetailError('');
-  try{const detail=await call<MobileOrderDetail>('/v1/orders/'+encodeURIComponent(orderId));setSelectedOrderDetail(detail);}
+  try{const detail=await call<MobileOrderDetail>('/v1/orders/'+encodeURIComponent(orderId));orderDetailTotals(detail);setSelectedOrderDetail(detail);}
   catch(e){setOrderDetailError(e instanceof Error?e.message:'Unable to load order details.');}
   finally{setOrderDetailLoading(false);}
  }
