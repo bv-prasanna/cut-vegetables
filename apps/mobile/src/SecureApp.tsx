@@ -7,7 +7,7 @@ import {validateOperationInput} from './operation-validation';
 import {searchCuts,basketTotals} from './catalog-view';
 import {checkoutError,fingerprintOrder} from './checkout-validation';
 import {nextQuantity} from './secure-api';
-import {orderDetailTotals} from './order-detail';
+import {orderDetailTotals,canCancelCustomerOrder} from './order-detail';
 import {actionChoicesForField,isActionChoiceField,emptyActionOptions,type ActionOptions,type ActionMutation} from './action-choices';
 import {todayInIndia} from './work-queue';
 import {backend,firstAllowedScreen,screenPermissions,sizeDescription,validateApiBase,
@@ -131,6 +131,23 @@ function AuthenticatedMobile(){
   try{const detail=await call<MobileOrderDetail>('/v1/orders/'+encodeURIComponent(orderId));orderDetailTotals(detail);setSelectedOrderDetail(detail);}
   catch(e){setOrderDetailError(e instanceof Error?e.message:'Unable to load order details.');}
   finally{setOrderDetailLoading(false);}
+ }
+ async function cancelCustomerOrder(order:Order){
+  if(!canCancelCustomerOrder(order.state,identity?.roles||[]))return;
+  Alert.alert('Cancel this order?','This releases the reserved delivery slot. Cancellation is available only before the delivery cutoff.',[
+   {text:'Keep order',style:'cancel'},
+   {text:'Cancel order',style:'destructive',onPress:()=>{void (async()=>{
+    setLoading(true);setError('');
+    try{
+     const event=await captureEvent({title:'Cancel order',path:'',method:'POST',fields:[],eventType:'ORDER_CANCELLED',subjectType:'ORDER'},order.id);
+     await call('/v1/orders/'+encodeURIComponent(order.id)+'/cancel','POST',{event});
+     setSelectedOrderDetail(null);setOrderDetailError('');
+     await refresh();
+     Alert.alert('Order cancelled','The order was cancelled and its delivery slot released.');
+    }catch(e){const message=e instanceof Error?e.message:'Unable to cancel order';setError(message);Alert.alert('Cancellation not completed',message);}
+    finally{setLoading(false);}
+   })();}}]
+  );
  }
  async function login(){
   if(!base)return;
@@ -459,6 +476,7 @@ function AuthenticatedMobile(){
      <Text style={styles.item}>Order {order.id.slice(0,8)} · {order.state.replaceAll('_',' ')}</Text>
      <Text style={styles.muted}>Delivery date {order.delivery_date}</Text>
      <Btn text={selectedOrderDetail?.id===order.id?'Hide details':'View order details'} secondary disabled={orderDetailLoading} onPress={()=>void loadOrderDetail(order.id)}/>
+     {canCancelCustomerOrder(order.state,identity.roles)&&<Btn text="Cancel order" secondary disabled={loading} onPress={()=>cancelCustomerOrder(order)}/>}
      {selectedOrderDetail?.id===order.id&&<View style={styles.card}>
       <Text style={styles.item}>{selectedOrderDetail.kitchen_name} · {selectedOrderDetail.slot_label}</Text>
       <Text style={styles.muted}>Delivery {selectedOrderDetail.delivery_date} · {selectedOrderDetail.state.replaceAll('_',' ')}</Text>

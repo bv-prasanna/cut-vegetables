@@ -4,3 +4,7 @@ export function orderDetailTotals(detail:{subtotal_paise:number|string;delivery_
  if(values.some(v=>!Number.isFinite(v)||v<0))throw new Error('Invalid order detail amounts');
  return {subtotal:values[0],delivery:values[1],discount:values[2],total:values[3],lineCount:detail.items.length,totalGrams:detail.items.reduce((sum,item)=>sum+Number(item.grams),0)};
 }
+
+export function canCancelCustomerOrder(state:string,roles:string[]){
+ return state==='CONFIRMED'&&roles.some(role=>['SUPERADMIN','CUSTOMER_ADMIN','CUSTOMER_BUYER'].includes(role));
+}
