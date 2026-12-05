@@ -142,8 +142,8 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
    );
    if(!mfa.rowCount||!mfa.rows[0].enabled){await client.query('ROLLBACK');return c.json(reject('MFA challenge is invalid or expired'),401);}
    let acceptedCounter:number|null=null,remainingCodes:string[]|null=null;
-   const secret=decryptTotpSecret(mfa.rows[0].encrypted_secret,process.env.MFA_ENCRYPTION_KEY);
-   acceptedCounter=verifyTotp(secret,parsed.data.code,clock(),Number(mfa.rows[0].last_totp_counter));
+   const totpSecret=decryptTotpSecret(mfa.rows[0].encrypted_secret,process.env.MFA_ENCRYPTION_KEY);
+   acceptedCounter=verifyTotp(totpSecret,parsed.data.code,clock(),Number(mfa.rows[0].last_totp_counter));
    if(acceptedCounter===null)remainingCodes=consumeBackupCode(parsed.data.code,mfa.rows[0].backup_code_hashes);
    if(acceptedCounter===null&&remainingCodes===null){
     const failed=challenge.rows[0].failed_attempts+1;
