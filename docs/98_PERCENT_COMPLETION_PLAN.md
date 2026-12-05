@@ -126,3 +126,54 @@ Latest UAT Quality Gate run [#390](https://github.com/bv-prasanna/cut-vegetables
 | Mobile | 8 passed | 48 | 0 | 28.24% | 90.99% | 85.71% | 28.24% |
 
 Coverage is measured automated-code coverage, not BRD requirement completion. In particular, mobile line coverage and web function coverage remain low; do not infer 98% product completion from a green CI run. The overall BRD estimate above remains the historical 24 November estimate until a fresh requirement-by-requirement traceability review is completed.
+
+
+---
+
+## Current baseline reconciliation — 5 December 2026
+
+**Main baseline:** `c83eea8191c658820733cade36713b3d0e41c315`  
+**Code quality evidence:** [UAT Quality Gate #390](https://github.com/bv-prasanna/cut-vegetables/actions/runs/47535188205), 4/4 jobs passed. Documentation follow-up [#391](https://github.com/bv-prasanna/cut-vegetables/actions/runs/47535372945), 4/4 jobs passed.
+
+### Measured test baseline
+
+| Area | Tests passed | Skipped | Line coverage | Branch coverage | Function coverage |
+|---|---:|---:|---:|---:|---:|
+| API | 160 | 17 | 50.47% | 66.76% | 68.53% |
+| Web | 55 | 0 | 61.61% | 72.78% | 26.46% |
+| Mobile | 48 | 0 | 28.24% | 90.99% | 85.71% |
+
+The test counts and coverage above are from the last fully verified code run on main. Do not treat them as the result of the security branch. Coverage is not BRD requirement completion.
+
+### Requirements areas with implementation evidence
+
+The repository contains implementation and automated evidence for the following major workflow areas: multi-tenant accounts and role-based access; catalogue variants and contract pricing; customer checkout and order detail; recurring schedules and occurrence generation; procurement, raw lots, production, yield reconciliation, QC/rework, packing and traceability; dispatch and delivery exceptions; support cases and replacement fulfilment; provisional finance invoices, receipts, allocations, credit notes and manually recorded refunds; approved offers and loyalty ledger; in-app notification inbox/preferences; staff workboards and customer web/mobile workflows.
+
+This is a capability inventory, not a claim that every BRD acceptance criterion in these modules is complete. Exact field-level, exception, accessibility and physical-operation acceptance still requires traceability and UAT.
+
+### Known requirement and release gaps
+
+- Account lifecycle: MFA, password reset/change, invitation, refresh-token rotation, session inventory and admin revoke-all.
+- Security assurance: shared IP abuse controls, complete security audit events, dependency/static/secret scanning, independent penetration testing and verified production infrastructure controls.
+- Customer communications: email, SMS and push delivery providers are not connected.
+- Finance: GST/tax invoice configuration and real payment/refund settlement integrations are not approved/connected.
+- Operations: cold-chain/temperature evidence, physical label scanning/printing, supplier quality and full recall UAT require further work.
+- Reliability: live recurring scheduler secrets/execution, blocked-occurrence alerting, backup/restore and rollback rehearsal need operational evidence.
+- Mobile: secure storage, signed Android release and physical device testing are outstanding.
+- Business approvals: real price book, zones, cut-size tolerance, packaging, substitution/return policies, credit terms and tax rules remain to be signed off.
+
+### Security branch follow-up (pending merge)
+
+PR [#2 — Security hardening](https://github.com/bv-prasanna/cut-vegetables/pull/2) adds trusted-proxy-aware client IP resolution, PostgreSQL-backed IP login throttling, tests, dependency audit, Gitleaks and Semgrep gates. The first audit run detected vulnerable dependency trees; root dependency upgrades were applied, and mobile transitive dependency overrides are under verification. The PR is not complete until the latest run passes all jobs and findings are triaged.
+
+### 98% acceptance measurement rule
+
+A defensible 98% score must be calculated from an approved, versioned requirement-to-evidence matrix:
+1. Assign each BRD/SRS requirement a stable ID and measurable acceptance criteria.
+2. Link every criterion to implementation route/screen/schema and automated test(s).
+3. Record automated test result, manual UAT evidence, owner and business sign-off.
+4. Count only accepted criteria as complete; mark blocked/pending/partial explicitly.
+5. Exclude unapproved commercial policy and unverified infrastructure from completed scope.
+6. Recalculate after each release candidate; do not infer a score from test coverage, commit count or green CI.
+
+**Current honest status:** feature breadth is substantial, but a verified numeric percentage against all BRD v3 criteria has not yet been established. FreshPrep remains a private staging candidate, not a production-approved service.
