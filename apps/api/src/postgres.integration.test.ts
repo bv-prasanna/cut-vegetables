@@ -105,8 +105,15 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   expect(setup.otpauthUri).toContain('otpauth://totp/');
   const confirmed=await request('/v1/mfa/confirm','POST',{code:totpAt(setup.secret,new Date()).code});
   expect(confirmed.status).toBe(200);
-  const backup=(await confirmed.json() as {enabled:boolean;backupCodes:string[]});
-  expect(backup.enabled).toBe(true);expect(backup.backupCodes).toHaveLength(10);
+  const initialBackup=(await confirmed.json() as {enabled:boolean;backupCodes:string[]});
+  expect(initialBackup.enabled).toBe(true);expect(initialBackup.backupCodes).toHaveLength(10);
+  const badRegeneration=await request('/v1/mfa/recovery-codes/regenerate','POST',{password:'wrong-password',code:initialBackup.backupCodes[0]});
+  expect(badRegeneration.status).toBe(401);
+  const regenerated=await request('/v1/mfa/recovery-codes/regenerate','POST',{password:adminPassword,code:initialBackup.backupCodes[0]});
+  expect(regenerated.status,await regenerated.clone().text()).toBe(200);
+  const backup=await regenerated.json() as {backupCodes:string[];remainingBackupCodes:number};
+  expect(backup.backupCodes).toHaveLength(10);expect(backup.remainingBackupCodes).toBe(10);
+  expect((await request('/v1/mfa/recovery-codes/regenerate','POST',{password:adminPassword,code:initialBackup.backupCodes[0]})).status).toBe(401);
   await expect((await request('/v1/mfa/status')).json()).resolves.toMatchObject({enabled:true,remainingBackupCodes:10});
   const login=await request('/auth/login','POST',{email:adminEmail,password:adminPassword,organizationId:producerOrg},'');
   expect(login.status).toBe(202);
