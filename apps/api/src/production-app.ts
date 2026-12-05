@@ -205,7 +205,7 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
   const mfa=await pool.query<{encrypted_secret:string;pending_expires_at:Date|null;enabled:boolean}>(
    'SELECT encrypted_secret,pending_expires_at,enabled FROM user_mfa WHERE user_id=$1 AND organization_id=$2',
    [c.get('userId'),c.get('organizationId')]);
-  if(!mfa.rowCount||mfa.rows[0].enabled||!mfa.rows[0].pending_expires_at||new Date(mfa.rows[0].pending_expires_at)<=clock())return c.json(reject('MFA enrollment is not pending or has expired'),409);
+  if(!mfa.rowCount||mfa.rows[0].enabled||!mfa.rows[0].pending_expires_at||mfa.rows[0].pending_expires_at<=clock())return c.json(reject('MFA enrollment is not pending or has expired'),409);
   const secretValue=decryptTotpSecret(mfa.rows[0].encrypted_secret,process.env.MFA_ENCRYPTION_KEY);
   const counter=verifyTotp(secretValue,parsed.data.code,clock(),-1);
   if(counter===null)return c.json(reject('Invalid authenticator code'),401);
@@ -273,7 +273,7 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
    id:session.session_id,current:session.session_id===c.get('sessionId'),
    createdAt:session.created_at,lastSeenAt:session.last_seen_at,
    expiresAt:session.expires_at,revokedAt:session.revoked_at,
-   active:!session.revoked_at&&new Date(session.expires_at)>clock()
+   active:!session.revoked_at&&session.expires_at>clock()
   })));
  });
  app.delete('/v1/sessions/:sessionId',async c=>{
