@@ -327,16 +327,20 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
  });
  app.get('/v1/admin/security-events',async c=>{
   if(!c.get('roles').includes('SUPERADMIN'))return c.json(reject('Forbidden'),403);
-  const query=c.req.query();
-  const limitValue=query.limit===undefined?'50':query.limit;
-  if(!/^\\d{1,3}$/.test(limitValue))return c.json(reject('Invalid limit'),400);
-  const limit=Number(limitValue);
+  const rawLimit=c.req.query('limit')??'50';
+  if(!/^\d{1,3}$/.test(rawLimit))return c.json(reject('Invalid limit'),400);
+  const limit=Number(rawLimit);
   if(limit<1||limit>100)return c.json(reject('Limit must be between 1 and 100'),400);
-  const eventTypes=['LOGIN_SUCCEEDED','LOGIN_FAILED','LOGIN_THROTTLED','SESSION_CREATED','SESSION_REVOKED','SESSIONS_REVOKED_OTHERS','ORGANIZATION_SESSIONS_REVOKED','MFA_ENROLLED','MFA_ENABLED','MFA_DISABLED','PASSWORD_CHANGED','PASSWORD_RESET_REQUESTED','PASSWORD_RESET_COMPLETED','INVITATION_CREATED','INVITATION_ACCEPTED'];
-  if(query.eventType&&!eventTypes.includes(query.eventType))return c.json(reject('Invalid event type'),400);
-  if(query.outcome&&!['SUCCESS','FAILURE','BLOCKED'].includes(query.outcome))return c.json(reject('Invalid outcome'),400);
-  const values:unknown[]=[c.get('organizationId')],where=['organization_id=$1'];
-  if(query.eventType){values.push(query.eventType);where.push('event_type=
+  const eventType=c.req.query('eventType');
+  const allowed=['LOGIN_SUCCEEDED','LOGIN_FAILED','LOGIN_THROTTLED','SESSION_CREATED','SESSION_REVOKED','SESSIONS_REVOKED_OTHERS','ORGANIZATION_SESSIONS_REVOKED','MFA_ENROLLED','MFA_ENABLED','MFA_DISABLED','PASSWORD_CHANGED','PASSWORD_RESET_REQUESTED','PASSWORD_RESET_COMPLETED','INVITATION_CREATED','INVITATION_ACCEPTED'];
+  if(eventType&&!allowed.includes(eventType))return c.json(reject('Invalid event type'),400);
+  const values:unknown[]=[c.get('organizationId')];
+  let sql='SELECT id,created_at,event_type,outcome,actor_user_id,target_user_id,session_id,source_ip_hash,user_agent_hash,request_id,details FROM security_audit_events WHERE organization_id=$1';
+  if(eventType){values.push(eventType);sql+=' AND event_type=$'+String(values.length);}
+  values.push(limit);sql+=' ORDER BY created_at DESC,id DESC LIMIT $'+String(values.length);
+  const result=await pool.query(sql,values);
+  return c.json({events:result.rows});
+ });
  app.get('/v1/catalog',async c=>{
   const roles=c.get('roles');
   if(!canAny(roles,'catalog:read')&&!canAny(roles,'catalog:write'))return c.json(reject('Forbidden'),403);
