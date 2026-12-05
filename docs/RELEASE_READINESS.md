@@ -6,9 +6,9 @@
 
 - Customer UAT: **NOT CERTIFIED**
 - Production release: **NOT READY**
-- Security review: [SECURITY_REVIEW.md](./SECURITY_REVIEW.md) — application hardening committed and automated CI verified; live deployment/security assurance remains pending.
-- Current main commit: `6d72de49c53d71771644694b1ee9c6c367360fca`
-- Latest verified UAT Quality Gate: [run #390](https://github.com/bv-prasanna/cut-vegetables/actions/runs/47535188205), 4/4 jobs passed on 5 December 2026.
+- Security review: [SECURITY_REVIEW.md](./SECURITY_REVIEW.md)
+- Current main commit: `c83eea8191c658820733cade36713b3d0e41c315`
+- Latest verified UAT Quality Gate: [run #391](https://github.com/bv-prasanna/cut-vegetables/actions/runs/47535372945), 4/4 jobs passed. Run #390 is the code-specific gate for the security hardening changes; #391 is the documentation-only follow-up.
 
 ## Security controls implemented
 
@@ -21,13 +21,13 @@
 - Generic internal error responses and structured logs that avoid exception-message disclosure.
 - Automated negative tests for anonymous access, client-supplied role spoofing, JWT tampering/revocation and route permission denial.
 
-Latest coverage from run #390: API 50.47% lines / 66.76% branches; Web 61.61% lines / 72.78% branches; Mobile 28.24% lines / 90.99% branches. These are test coverage metrics, not security scores or requirement completion.
+Latest verified coverage from run #390: API 50.47% lines / 66.76% branches; Web 61.61% lines / 72.78% branches; Mobile 28.24% lines / 90.99% branches. These are test coverage metrics, not security scores or requirement completion.
 
 ## Remaining security blockers
 
-1. **Account lifecycle:** invitations, password recovery/change, MFA, refresh-token/session inventory and administrative session revocation are not implemented.
+1. **Account lifecycle:** invitations, password recovery/change, MFA, refresh-token rotation/session inventory and administrative revoke-all are not implemented.
 2. **Abuse prevention:** login throttling is email/organisation-based; shared client/IP throttling and security alerting remain open.
-3. **Security assurance:** no independent penetration test or full SCA/SAST/secret-scanning gate is evidenced.
+3. **Security assurance:** no independent penetration test or complete SCA/SAST/secret-scanning gate is evidenced.
 4. **Audit completeness:** login, role changes, recovery/MFA, session and sensitive finance security events need a formal audit/retention policy.
 5. **Infrastructure:** production HTTPS, TLS database connection, network restrictions, secrets rotation, backups/restore, monitoring and incident response are not verified.
 6. **Mobile release:** secure-storage review, signed Android release, physical-device testing and lost-device/session revocation remain open.
@@ -46,4 +46,4 @@ Latest coverage from run #390: API 50.47% lines / 66.76% branches; Web 61.61% li
 
 All-green CI is evidence of automated code checks, not visual sign-off, regulatory clearance, live deployment, physical device testing, independent security testing or customer acceptance. Do not accept real customer payments or promise production fulfilment until the blockers are closed and documented.
 
-See [SECURITY_REVIEW.md](./SECURITY_REVIEW.md), [98_PERCENT_COMPLETION_PLAN.md](./98_PERCENT_COMPLETION_PLAN.md), [FINAL_UAT_CHECKLIST.md](./FINAL_UAT_CHECKLIST.md), [JWT_DEPLOYMENT.md](./JWT_DEPLOYMENT.md) and [RECURRING_ORDERS.md](./RECURRING_ORDERS.md).
+See [SECURITY_REVIEW.md](./SECURITY_REVIEW.md), [SECURITY_IMPLEMENTATION_PLAN.md](./SECURITY_IMPLEMENTATION_PLAN.md), [98_PERCENT_COMPLETION_PLAN.md](./98_PERCENT_COMPLETION_PLAN.md), [FINAL_UAT_CHECKLIST.md](./FINAL_UAT_CHECKLIST.md), [JWT_DEPLOYMENT.md](./JWT_DEPLOYMENT.md) and [RECURRING_ORDERS.md](./RECURRING_ORDERS.md).
