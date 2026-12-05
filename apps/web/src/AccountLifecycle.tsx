@@ -14,13 +14,14 @@ export default function AccountLifecycle({base,mode,token,onBack}:Props){
     setMessage(result.message);
    }else{
     if(!token){setError('This link is missing its security token. Open the complete link from your email.');return;}
-    if(password.length<12){setError('Use a password with at least 12 characters.');return;}
-    if(password!==confirm){setError('The passwords do not match.');return;}
+    if(mode==='reset-complete'&&password.length<12){setError('Use a password with at least 12 characters.');return;}
+    if(mode==='invitation-accept'&&password.length>0&&password.length<12){setError('Use at least 12 characters, or leave the password blank if you already have a FreshPrep account.');return;}
+    if(password!==confirm&&(mode==='reset-complete'||password.length>0)){setError('The passwords do not match.');return;}
     if(mode==='reset-complete'){
      const result=await apiRequest<{message:string}>(base,'/auth/password-reset/complete',{method:'POST',payload:{token,newPassword:password}});
      setMessage(result.message);
     }else{
-     const result=await apiRequest<{message:string}>(base,'/auth/invitations/accept',{method:'POST',payload:{token,password}});
+     const result=await apiRequest<{message:string}>(base,'/auth/invitations/accept',{method:'POST',payload:{token,...(password?{password}:{})}});
      setMessage(result.message);
     }
     setPassword('');setConfirm('');
@@ -32,7 +33,7 @@ export default function AccountLifecycle({base,mode,token,onBack}:Props){
   <h2>{title}</h2>
   {mode==='reset-request'?<><p>Enter your account email. If an active account matches, we will send a one-time link that expires in 30 minutes.</p><label>Email address<input type="email" required maxLength={254} autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)}/></label></>:
    mode==='reset-complete'?<><p>Choose a new password. This link can be used once and expires after 30 minutes.</p><label>New password<input type="password" required minLength={12} maxLength={1024} autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)}/></label><label>Confirm new password<input type="password" required minLength={12} maxLength={1024} autoComplete="new-password" value={confirm} onChange={e=>setConfirm(e.target.value)}/></label></>:
-   <><p>Accept the invitation to join your organisation. Create a password for a new FreshPrep account; existing accounts keep their current password.</p><label>Create password<input type="password" required minLength={12} maxLength={1024} autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)}/></label><label>Confirm password<input type="password" required minLength={12} maxLength={1024} autoComplete="new-password" value={confirm} onChange={e=>setConfirm(e.target.value)}/></label></>}
+   <><p>Accept the invitation to join your organisation. New accounts must create a password. Existing users can leave it blank and keep their current password.</p><label>Password (new accounts only)<input type="password" minLength={12} maxLength={1024} autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)}/></label><label>Confirm password<input type="password" minLength={12} maxLength={1024} required={password.length>0} autoComplete="new-password" value={confirm} onChange={e=>setConfirm(e.target.value)}/></label></>}
   {error&&<p role="alert" className="fp-error">{error}</p>}
   {message&&<p role="status" className="fp-notice">{message}</p>}
   {!message&&<button type="submit" disabled={busy||((mode!=='reset-request')&&!token)}>{busy?'Please wait…':mode==='reset-request'?'Send reset link →':mode==='reset-complete'?'Reset password →':'Accept invitation →'}</button>}
