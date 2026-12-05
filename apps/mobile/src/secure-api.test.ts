@@ -1,5 +1,5 @@
 import {describe,it,expect,vi} from 'vitest';
-import {validateApiBase,isSecureMobileRelease,screenPermissions,sizeDescription,nextQuantity,mobileStatusMessage,backend} from './secure-api';
+import {validateApiBase,isSecureMobileRelease,screenPermissions,sizeDescription,nextQuantity,mobileStatusMessage,backend,isMfaChallenge} from './secure-api';
 describe('secure mobile environment',()=>{
  it('requires an explicit API URL and HTTPS for public hosts',()=>{
   expect(()=>validateApiBase(undefined)).toThrow('EXPO_PUBLIC_API_URL');
@@ -64,6 +64,19 @@ describe('secure mobile environment',()=>{
  });
 });
 
+
+describe('mobile MFA challenge contract',()=>{
+ it('accepts only well-formed short-lived MFA challenges',()=>{
+  expect(isMfaChallenge({mfaRequired:true,challengeToken:'x'.repeat(43),expiresInSeconds:300})).toBe(true);
+  expect(isMfaChallenge({mfaRequired:true,challengeToken:'short',expiresInSeconds:300})).toBe(false);
+  expect(isMfaChallenge({mfaRequired:true,challengeToken:'x'.repeat(43),expiresInSeconds:301})).toBe(false);
+  expect(isMfaChallenge({mfaRequired:false,challengeToken:'x'.repeat(43),expiresInSeconds:300})).toBe(false);
+  expect(isMfaChallenge(null)).toBe(false);
+ });
+ it('provides a safe message for an invalid or expired MFA code',()=>{
+  expect(mobileStatusMessage(401,'/auth/mfa/verify','Invalid MFA code')).toContain('Authenticator or recovery code');
+ });
+});
 
 describe('secure mobile backend transport and error boundaries',()=>{
  it('returns typed JSON from a successful response',async()=>{
