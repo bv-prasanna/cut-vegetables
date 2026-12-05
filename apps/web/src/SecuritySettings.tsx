@@ -13,7 +13,7 @@ export default function SecuritySettings({base,token,isSuperAdmin,onSessionExpir
  useEffect(()=>{onSessionExpiredRef.current=onSessionExpired;},[onSessionExpired]);
  const [status,setStatus]=useState<MfaStatus>({enabled:false,remainingBackupCodes:0});
  const [sessions,setSessions]=useState<SessionRow[]>([]);
- const [password,setPassword]=useState(''),[secret,setSecret]=useState(''),[uri,setUri]=useState('');
+ const [password,setPassword]=useState(''),[newPassword,setNewPassword]=useState(''),[secret,setSecret]=useState(''),[uri,setUri]=useState('');
  const [code,setCode]=useState(''),[backupCodes,setBackupCodes]=useState<string[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const refresh=useCallback(async()=>{
@@ -53,6 +53,12 @@ export default function SecuritySettings({base,token,isSuperAdmin,onSessionExpir
    setPassword('');setCode('');setBackupCodes([]);
   },'MFA has been disabled. Re-enable it as soon as possible.');
  }
+ async function changePassword(){
+  await run(async()=>{
+   await call(base,'/v1/me/password',token,'POST',{currentPassword:password,newPassword});
+   setPassword('');setNewPassword('');
+  },'Password changed. Other active sessions were revoked.');
+ }
  async function revokeSession(id:string){
   await run(async()=>{await call(base,'/v1/sessions/'+encodeURIComponent(id),token,'DELETE');},'Selected session revoked.');
  }
@@ -65,6 +71,14 @@ export default function SecuritySettings({base,token,isSuperAdmin,onSessionExpir
  return <div className="fp-security-settings">
   <header className="fp-security-heading"><div><span>ACCOUNT PROTECTION</span><h2>Security & active sessions</h2><p>Manage authenticator-based MFA and revoke access to devices you no longer use.</p></div><button type="button" onClick={()=>void refresh()} disabled={busy}>Refresh</button></header>
   {error&&<p className="fp-security-alert" role="alert">{error}</p>}{notice&&<p className="fp-security-notice" role="status">{notice}</p>}
+  <section className="fp-security-card">
+   <span className="fp-security-eyebrow">PASSWORD</span><h3>Change your password</h3><p>Use a unique password with at least 12 characters. Changing it signs out your other active sessions.</p>
+   <form onSubmit={e=>{e.preventDefault();void changePassword();}}>
+    <label>Current password<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required/></label>
+    <label>New password<input type="password" autoComplete="new-password" minLength={12} maxLength={1024} value={newPassword} onChange={e=>setNewPassword(e.target.value)} required/></label>
+    <button disabled={busy}>Update password</button>
+   </form>
+  </section>
   <section className="fp-security-card">
    <div className="fp-security-card-heading"><div><span className="fp-security-eyebrow">MULTI-FACTOR AUTHENTICATION</span><h3>Authenticator app</h3><p>Use a TOTP authenticator such as 1Password, Microsoft Authenticator, Google Authenticator or another compatible app.</p></div><span className={status.enabled?'fp-security-state on':'fp-security-state'}>{status.enabled?'Enabled':'Not enabled'}</span></div>
    {!status.enabled&&!secret&&<form onSubmit={e=>{e.preventDefault();void beginEnrollment();}}><label>Confirm your password<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required/></label><button disabled={busy}>Set up authenticator</button></form>}
