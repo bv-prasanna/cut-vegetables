@@ -71,7 +71,7 @@ describe('PostgreSQL JWT API contract',()=>{
   expect(response.headers.get('X-Correlation-ID')).toBeTruthy();
  });
  it('issues JWT and validates user/organization/session from database for /v1/me',async()=>{
-  const {pool,password}=createMockPool();
+  const {pool,password,log}=createMockPool();
   const app=createProductionApp(pool,()=>now,secret);
   const login=await app.request('/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'admin@example.com',password,organizationId})});
   expect(login.status,log.join('\n')).toBe(200);
