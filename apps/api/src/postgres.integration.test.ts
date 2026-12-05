@@ -3,6 +3,7 @@ import {Pool} from 'pg';
 import {createProductionApp} from './production-app.js';
 import {totpAt} from './mfa.js';
 import {passwordMatches} from './security.js';
+import {verifyJwt} from './jwt-auth.js';
 
 /** Real PostgreSQL lifecycle test. CI starts a disposable PostgreSQL 16 service,
  * runs numbered migrations, bootstraps the admin, and inserts demo catalogue.
@@ -114,6 +115,11 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   const verified=await request('/auth/mfa/verify','POST',{challengeToken:challenge.challengeToken,code:totpAt(setup.secret,new Date(Date.now()+30_000)).code},'');
   expect(verified.status).toBe(200);
   const verifiedToken=(await verified.json() as Login).accessToken;
+  const verifiedClaims=await verifyJwt(verifiedToken,secret,new Date());
+  expect(verifiedClaims).not.toBeNull();
+  const persistedSession=await pool.query('SELECT session_id,token_hash,revoked_at,expires_at FROM auth_sessions WHERE token_hash=$1',[verifiedClaims!.sessionHash]);
+  expect(persistedSession.rowCount).toBe(1);
+  expect(persistedSession.rows[0].revoked_at).toBeNull();
   expect((await request('/v1/me','GET',undefined,verifiedToken)).status).toBe(200);
   expect((await request('/auth/mfa/verify','POST',{challengeToken:challenge.challengeToken,code:totpAt(setup.secret,new Date()).code},'')).status).toBe(401);
   const lockedLogin=await request('/auth/login','POST',{email:adminEmail,password:adminPassword,organizationId:producerOrg},'');
