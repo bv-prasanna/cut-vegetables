@@ -1,6 +1,7 @@
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
 import {Pool} from 'pg';
 import {createProductionApp} from './production-app.js';
+import {totpAt} from './mfa.js';
 
 /** Real PostgreSQL lifecycle test. CI starts a disposable PostgreSQL 16 service,
  * runs numbered migrations, bootstraps the admin, and inserts demo catalogue.
@@ -11,6 +12,7 @@ const suite=enabled?describe:describe.skip;
 const secret='freshprep-ci-isolated-jwt-key-at-least-32-chars-long-123456';
 const adminEmail='freshprep-ci-admin@example.invalid';
 const adminPassword='CI-only-password-never-use-in-prod-123!';
+const mfaKey='freshprep-ci-mfa-encryption-key-32-bytes-minimum';
 type Login={accessToken:string};
 type Created={organizationId:string;kitchenId:string};
 suite('real PostgreSQL UAT and negative flows',()=>{
@@ -27,6 +29,7 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   },body:body?JSON.stringify(body):undefined});
  beforeAll(async()=>{
   if(!process.env.DATABASE_URL)throw Error('DATABASE_URL required for PostgreSQL integration');
+  process.env.MFA_ENCRYPTION_KEY=mfaKey;
   pool=new Pool({connectionString:process.env.DATABASE_URL,max:5});
   await pool.query('SELECT 1');
   app=createProductionApp(pool,()=>new Date(),secret);
@@ -78,6 +81,41 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   const deleted=await request('/v1/sessions/'+third!.id,'DELETE',undefined,adminToken);
   expect(deleted.status).toBe(200);
   expect((await request('/v1/me','GET',undefined,thirdToken)).status).toBe(401);
+ });
+ it('enrols TOTP MFA, verifies login challenges, consumes recovery codes and disables MFA safely',async()=>{
+  const status=await request('/v1/mfa/status');
+  expect(status.status).toBe(200);
+  expect(await status.json()).toMatchObject({enabled:false,remainingBackupCodes:0});
+  expect((await request('/v1/mfa/enrol','POST',{password:'wrong-password'})).status).toBe(401);
+  const enrollment=await request('/v1/mfa/enrol','POST',{password:adminPassword});
+  expect(enrollment.status).toBe(200);
+  const setup=await enrollment.json() as {secret:string;otpauthUri:string};
+  expect(setup.otpauthUri).toContain('otpauth://totp/');
+  const confirmed=await request('/v1/mfa/confirm','POST',{code:totpAt(setup.secret,new Date()).code});
+  expect(confirmed.status).toBe(200);
+  const backup=(await confirmed.json() as {enabled:boolean;backupCodes:string[]});
+  expect(backup.enabled).toBe(true);expect(backup.backupCodes).toHaveLength(10);
+  expect((await request('/v1/mfa/status')).json()).resolves.toMatchObject({enabled:true,remainingBackupCodes:10});
+  const login=await request('/auth/login','POST',{email:adminEmail,password:adminPassword,organizationId:producerOrg},'');
+  expect(login.status).toBe(202);
+  const challenge=(await login.json() as {mfaRequired:boolean;challengeToken:string});
+  expect(challenge.mfaRequired).toBe(true);
+  const verified=await request('/auth/mfa/verify','POST',{challengeToken:challenge.challengeToken,code:totpAt(setup.secret,new Date()).code},'');
+  expect(verified.status).toBe(200);
+  const verifiedToken=(await verified.json() as Login).accessToken;
+  expect((await request('/v1/me','GET',undefined,verifiedToken)).status).toBe(200);
+  expect((await request('/auth/mfa/verify','POST',{challengeToken:challenge.challengeToken,code:totpAt(setup.secret,new Date()).code},'')).status).toBe(401);
+  const backupLogin=await request('/auth/login','POST',{email:adminEmail,password:adminPassword,organizationId:producerOrg},'');
+  const backupChallenge=(await backupLogin.json() as {challengeToken:string}).challengeToken;
+  const backupVerified=await request('/auth/mfa/verify','POST',{challengeToken:backupChallenge,code:backup.backupCodes[0]},'');
+  expect(backupVerified.status).toBe(200);
+  const backupToken=(await backupVerified.json() as Login).accessToken;
+  expect((await request('/v1/me','GET',undefined,backupToken)).status).toBe(200);
+  const disabled=await request('/v1/mfa/disable','POST',{password:adminPassword,code:backup.backupCodes[0]});
+  expect(disabled.status).toBe(401);
+  const disabledWithUnusedRecovery=await request('/v1/mfa/disable','POST',{password:adminPassword,code:backup.backupCodes[1]});
+  expect(disabledWithUnusedRecovery.status).toBe(200);
+  expect(await (await request('/v1/mfa/status')).json()).toMatchObject({enabled:false,remainingBackupCodes:0});
  });
  it('rejects untrusted role header and unauthorised endpoints',async()=>{
   expect((await app.request('/v1/admin/staff',{headers:{'x-role':'SUPERADMIN'}})).status).toBe(401);
