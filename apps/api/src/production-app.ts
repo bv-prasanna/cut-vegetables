@@ -10,7 +10,7 @@ import {writeSecurityAudit} from './security-audit.js';
 import {createAdminRoutes} from './admin-routes.js';
 import {z} from 'zod';
 import {Pool, type PoolClient} from 'pg';
-import {passwordMatches,newSessionToken,digestToken} from './security.js';
+import {passwordMatches,passwordHash,newSessionToken,digestToken} from './security.js';
 import {generateTotpSecret,encryptTotpSecret,decryptTotpSecret,verifyTotp,generateBackupCodes,consumeBackupCode,totpUri} from './mfa.js';
 import {issueJwt,verifyJwt,readBearer,jwtKey} from './jwt-auth.js';
 import {isRole,canAny,type Role} from './authorization.js';
@@ -261,6 +261,21 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
   if(!verified)return c.json(reject('Unauthorized'),401);
   await pool.query('UPDATE auth_sessions SET revoked_at=$2 WHERE token_hash=$1',[verified.sessionHash,clock()]);
   return c.json({ok:true});
+ });
+ app.post('/v1/me/password',async c=>{
+  const parsed=z.object({currentPassword:z.string().min(1).max(1024),newPassword:z.string().min(12).max(1024)}).safeParse(await c.req.json().catch(()=>null));
+  if(!parsed.success)return c.json(reject('A current password and a new password of at least 12 characters are required'),400);
+  const user=await pool.query<{password_hash:string}>('SELECT password_hash FROM users WHERE id=$1 AND active=true',[c.get('userId')]);
+  if(!user.rowCount||!passwordMatches(parsed.data.currentPassword,user.rows[0].password_hash))return c.json(reject('Current password is incorrect'),401);
+  if(passwordMatches(parsed.data.newPassword,user.rows[0].password_hash))return c.json(reject('Choose a password different from your current password'),400);
+  await pool.query('UPDATE users SET password_hash=$2 WHERE id=$1',[c.get('userId'),passwordHash(parsed.data.newPassword)]);
+  const revoked=await pool.query(
+   'UPDATE auth_sessions SET revoked_at=$2 WHERE user_id=$1 AND session_id<>$3 AND revoked_at IS NULL RETURNING session_id',
+   [c.get('userId'),clock(),c.get('sessionId')]
+  );
+  await pool.query('DELETE FROM auth_mfa_challenges WHERE user_id=$1',[c.get('userId')]);
+  await writeSecurityAudit(pool,{organizationId:c.get('organizationId'),actorUserId:c.get('userId'),targetUserId:c.get('userId'),sessionId:c.get('sessionId'),eventType:'PASSWORD_CHANGED',outcome:'SUCCESS',requestId:c.get('requestId'),details:{otherSessionsRevoked:revoked.rowCount??0}});
+  return c.json({ok:true,revokedOtherSessions:revoked.rowCount??0});
  });
  app.get('/v1/sessions',async c=>{
   const result=await pool.query<{session_id:string;created_at:Date;last_seen_at:Date|null;expires_at:Date;revoked_at:Date|null}>(
