@@ -799,6 +799,19 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   expect((await request('/v1/admin/insights','GET',undefined,customerToken)).status).toBe(403);
  });
 
+ it('records security events and prevents audit history mutation',async()=>{
+  const events=await pool.query<{event_type:string;outcome:string;source_ip_hash:string|null;details:Record<string,unknown>}>(
+   `SELECT event_type,outcome,source_ip_hash,details FROM security_audit_events
+    WHERE actor_user_id=(SELECT id FROM users WHERE lower(email)=lower($1))
+    ORDER BY created_at DESC LIMIT 20`,[adminEmail]
+  );
+  expect(events.rows.some(row=>row.event_type==='LOGIN_SUCCEEDED'&&row.outcome==='SUCCESS')).toBe(true);
+  expect(events.rows.some(row=>row.event_type==='SESSION_CREATED')).toBe(true);
+  expect(events.rows.some(row=>row.event_type==='SESSIONS_REVOKED_OTHERS')).toBe(true);
+  const id=await pool.query<{id:string}>('SELECT id FROM security_audit_events ORDER BY created_at DESC LIMIT 1');
+  await expect(pool.query('UPDATE security_audit_events SET outcome=\'FAILURE\' WHERE id=$1',[id.rows[0].id])).rejects.toThrow(/append-only/);
+  await expect(pool.query('DELETE FROM security_audit_events WHERE id=$1',[id.rows[0].id])).rejects.toThrow(/append-only/);
+ });
  it('allows only Super Admin to revoke every active session in its organisation',async()=>{
   const customerDenied=await request('/v1/admin/sessions/revoke-all','POST',{},customerToken);
   expect(customerDenied.status).toBe(403);
