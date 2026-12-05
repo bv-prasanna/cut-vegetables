@@ -6,6 +6,7 @@ import {secureHeaders} from 'hono/secure-headers';
 import {configuredOrigins} from './security-config.js';
 import {loginScope,loginLocked,loginFailed,loginSucceeded,clientLoginScope,consumeClientLoginAttempt} from './login-guard.js';
 import {resolveClientIp} from './client-ip.js';
+import {writeSecurityAudit} from './security-audit.js';
 import {createAdminRoutes} from './admin-routes.js';
 import {z} from 'zod';
 import {Pool, type PoolClient} from 'pg';
@@ -70,8 +71,14 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
   const clientAddress=resolveClientIp(c.env,c.req.header('x-forwarded-for'),process.env.TRUSTED_PROXY_IPS||'');
   if(clientAddress){
    const ipScope=clientLoginScope(clientAddress);
-   if(await loginLocked(pool,ipScope,clock()))return c.json(reject('Too many login attempts. Try again later.'),429);
-   if(await consumeClientLoginAttempt(pool,ipScope,clock()))return c.json(reject('Too many login attempts. Try again later.'),429);
+   if(await loginLocked(pool,ipScope,clock())){
+    await writeSecurityAudit(pool,{organizationId:null,eventType:'LOGIN_THROTTLED',outcome:'BLOCKED',sourceIp:clientAddress,userAgent:c.req.header('user-agent'),requestId:c.get('requestId'),details:{scope:'client_ip'}});
+    return c.json(reject('Too many login attempts. Try again later.'),429);
+   }
+   if(await consumeClientLoginAttempt(pool,ipScope,clock())){
+    await writeSecurityAudit(pool,{organizationId:null,eventType:'LOGIN_THROTTLED',outcome:'BLOCKED',sourceIp:clientAddress,userAgent:c.req.header('user-agent'),requestId:c.get('requestId'),details:{scope:'client_ip'}});
+    return c.json(reject('Too many login attempts. Try again later.'),429);
+   }
   }
   const parsed=loginSchema.safeParse(await c.req.json().catch(()=>null));
   if(!parsed.success)return c.json(reject('Invalid login request'),400);
@@ -82,11 +89,13 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
   const user=q.rows[0];
   if(!user||!user.active||!passwordMatches(password,user.password_hash)){
    await loginFailed(pool,scope,clock());
+   await writeSecurityAudit(pool,{organizationId,actorUserId:null,targetUserId:user?.id??null,eventType:'LOGIN_FAILED',outcome:'FAILURE',sourceIp:clientAddress,userAgent:c.req.header('user-agent'),requestId:c.get('requestId'),details:{reason:'INVALID_CREDENTIALS'}});
    return c.json(reject('Invalid credentials'),401);
   }
   const membership=await pool.query('SELECT 1 FROM memberships WHERE user_id=$1 AND organization_id=$2 LIMIT 1',[user.id,organizationId]);
   if(!membership.rowCount){
    await loginFailed(pool,scope,clock());
+   await writeSecurityAudit(pool,{organizationId,actorUserId:user.id,targetUserId:user.id,eventType:'LOGIN_FAILED',outcome:'FAILURE',sourceIp:clientAddress,userAgent:c.req.header('user-agent'),requestId:c.get('requestId'),details:{reason:'MEMBERSHIP_MISMATCH'}});
    return c.json(reject('Invalid credentials'),401);
   }
   await loginSucceeded(pool,scope);
@@ -94,6 +103,8 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
   await pool.query('INSERT INTO auth_sessions(session_id,user_id,organization_id,token_hash,created_at,expires_at) VALUES($1,$2,$3,$4,$5,$6)',[
    issued.sessionId,user.id,organizationId,issued.sessionHash,clock(),new Date(clock().getTime()+issued.expiresInSeconds*1000)
   ]);
+  await writeSecurityAudit(pool,{organizationId,actorUserId:user.id,targetUserId:user.id,sessionId:issued.sessionId,eventType:'LOGIN_SUCCEEDED',outcome:'SUCCESS',sourceIp:clientAddress,userAgent:c.req.header('user-agent'),requestId:c.get('requestId'),details:{authMethod:'PASSWORD'}});
+  await writeSecurityAudit(pool,{organizationId,actorUserId:user.id,targetUserId:user.id,sessionId:issued.sessionId,eventType:'SESSION_CREATED',outcome:'SUCCESS',sourceIp:clientAddress,userAgent:c.req.header('user-agent'),requestId:c.get('requestId')});
   return c.json({tokenType:'Bearer',accessToken:issued.accessToken,token:issued.accessToken,expiresInSeconds:issued.expiresInSeconds});
  });
  app.use('/v1/*',async(c,next)=>{
@@ -143,6 +154,7 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
     RETURNING session_id`,
    [sessionId,c.get('userId'),c.get('organizationId'),clock()]
   );
+  if(result.rowCount)await writeSecurityAudit(pool,{organizationId:c.get('organizationId'),actorUserId:c.get('userId'),targetUserId:c.get('userId'),sessionId,eventType:'SESSION_REVOKED',outcome:'SUCCESS',requestId:c.get('requestId')});
   return result.rowCount?c.json({ok:true,revokedSessionId:sessionId}):c.json(reject('Active session not found'),404);
  });
  app.post('/v1/sessions/revoke-others',async c=>{
@@ -153,6 +165,7 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
     RETURNING session_id`,
    [c.get('userId'),c.get('organizationId'),c.get('sessionId'),clock()]
   );
+  await writeSecurityAudit(pool,{organizationId:c.get('organizationId'),actorUserId:c.get('userId'),targetUserId:c.get('userId'),eventType:'SESSIONS_REVOKED_OTHERS',outcome:'SUCCESS',requestId:c.get('requestId'),details:{revokedCount:result.rowCount??0}});
   return c.json({ok:true,revokedCount:result.rowCount??0});
  });
  app.post('/v1/admin/sessions/revoke-all',async c=>{
@@ -163,6 +176,7 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
     RETURNING session_id`,
    [c.get('organizationId'),clock()]
   );
+  await writeSecurityAudit(pool,{organizationId:c.get('organizationId'),actorUserId:c.get('userId'),eventType:'ORGANIZATION_SESSIONS_REVOKED',outcome:'SUCCESS',requestId:c.get('requestId'),details:{revokedCount:result.rowCount??0}});
   return c.json({ok:true,revokedCount:result.rowCount??0});
  });
  app.get('/v1/me',c=>c.json({
