@@ -91,9 +91,7 @@ FreshPrep already differs in several useful ways:
 ## Latest verification evidence (5 December 2026)
 
 - Security branch quality gate [run #457](https://github.com/bv-prasanna/cut-vegetables/actions/runs/47552524125): **7/7 jobs passed** (API/Web, PostgreSQL 16 integration, Expo mobile, Chromium browser UAT, npm dependency audit, Gitleaks, Semgrep).
-- API: 160 passed, 17 skipped; API test files 31 passed, 1 skipped; 50.47% lines, 66.76% branches, 68.53% functions.
-- Web: 55 passed; 61.61% lines, 72.78% branches, 26.46% functions.
-- Mobile: 48 passed; 28.24% lines, 90.99% branches, 85.71% functions.
+- Earlier coverage figures from run #390 are historical baseline only and are not presented as current coverage. Retrieve the coverage artifacts from the latest code run before publishing updated percentages.
 - GitHub rulesets endpoint returned no repository rulesets. Branch-protection details could not be read with connected GitHub permission; required-review/branch-protection enforcement remains unverified.
 
 Coverage is automated-code coverage, not a security score or BRD completion percentage. Green CI is not a penetration test, infrastructure assurance or production certification.
@@ -116,7 +114,7 @@ Email-based password recovery and invitations, refresh-token rotation, audit ret
 
 The first npm audit run against the generated root workspace dependency tree reported 13 advisories (3 critical, 3 high, 7 moderate), including the Vitest/Tinypool, Vite/esbuild and Zod dependency paths. The branch upgraded the API/web/mobile Vitest and coverage tooling, Vite, Hono Node adapter, Zod and Hono Zod validator. Zod v4's explicit record-key schema was corrected in `geo-events.ts`.
 
-The first mobile audit reported 22 advisories (3 high, 19 moderate), including transitive Expo/React Native build-tool dependencies (`glob`, `minimatch`, `postcss`, `tar`, `image-size`). The branch adds explicit patched transitive overrides for those packages. The latest full audit must pass before merge; do not classify the mobile dependency findings as resolved based only on the override declaration.
+The first mobile audit reported 22 advisories (3 high, 19 moderate), including transitive Expo/React Native build-tool dependencies (`glob`, `minimatch`, `postcss`, `tar`, `image-size`). The branch adds explicit patched transitive overrides for those packages. Run #457 passed both root and mobile npm audit jobs after the direct upgrades and transitive overrides. Keep the audit gate required on future changes.
 
 The audit workflow currently generates npm lock data during CI because the repository does not yet commit root/mobile lockfiles. This detects current resolved vulnerabilities but does not yet provide deterministic dependency installation. Committing reviewed lockfiles is a follow-up release-quality requirement.
 
@@ -130,7 +128,7 @@ The audit workflow currently generates npm lock data during CI because the repos
 - Login success/failure/throttle outcomes, session creation and session revocation actions are written to the audit ledger. IP addresses and user agents are SHA-256 hashed; raw values, credentials and tokens are not written.
 - Unit tests cover audit privacy. PostgreSQL integration tests cover session revocation and audit immutability.
 
-All these changes remain on PR #2 and are not active on main until full CI passes and the PR is merged. MFA, recovery, invitations and refresh-token rotation remain outstanding.
+All these changes remain on PR #2 and are not active on main until the PR is reviewed and merged. The append-only ledger now has a Super Admin organisation-scoped search endpoint; audit retention/alerting and broader role-change/finance event coverage remain open.
 
 
 ## MFA/TOTP implementation on the security branch (PR #2; not merged)
