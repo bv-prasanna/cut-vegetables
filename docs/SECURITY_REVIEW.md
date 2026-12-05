@@ -114,3 +114,12 @@ MFA/recovery/invitations, session lifecycle improvements, shared client/IP throt
 - `security/account-lifecycle-hardening` adds exact trusted-proxy client IP resolution, a second PostgreSQL-backed login throttle (20 attempts/minute), unit and PostgreSQL integration tests, and dependency/secret/static-analysis CI jobs.
 - This is not considered implemented on `main` until the PR is reviewed, all jobs pass and the resulting merge SHA is verified.
 - The client-IP control depends on the runtime exposing the TCP peer address. Validate it with the actual deployment adapter and proxy topology; `app.request` tests cannot prove live socket behaviour.
+
+
+## Dependency scan findings and remediation (security PR, pending final CI)
+
+The first npm audit run against the generated root workspace dependency tree reported 13 advisories (3 critical, 3 high, 7 moderate), including the Vitest/Tinypool, Vite/esbuild and Zod dependency paths. The branch upgraded the API/web/mobile Vitest and coverage tooling, Vite, Hono Node adapter, Zod and Hono Zod validator. Zod v4's explicit record-key schema was corrected in `geo-events.ts`.
+
+The first mobile audit reported 22 advisories (3 high, 19 moderate), including transitive Expo/React Native build-tool dependencies (`glob`, `minimatch`, `postcss`, `tar`, `image-size`). The branch adds explicit patched transitive overrides for those packages. The latest full audit must pass before merge; do not classify the mobile dependency findings as resolved based only on the override declaration.
+
+The audit workflow currently generates npm lock data during CI because the repository does not yet commit root/mobile lockfiles. This detects current resolved vulnerabilities but does not yet provide deterministic dependency installation. Committing reviewed lockfiles is a follow-up release-quality requirement.
