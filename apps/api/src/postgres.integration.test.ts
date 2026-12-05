@@ -875,7 +875,7 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   const events=await pool.query<{event_type:string;outcome:string;source_ip_hash:string|null;details:Record<string,unknown>}>(
    `SELECT event_type,outcome,source_ip_hash,details FROM security_audit_events
     WHERE actor_user_id=(SELECT id FROM users WHERE lower(email)=lower($1))
-    ORDER BY created_at DESC LIMIT 20`,[adminEmail]
+    ORDER BY created_at DESC`,[adminEmail]
   );
   expect(events.rows.some(row=>row.event_type==='LOGIN_SUCCEEDED'&&row.outcome==='SUCCESS')).toBe(true);
   expect(events.rows.some(row=>row.event_type==='SESSION_CREATED')).toBe(true);
@@ -964,7 +964,7 @@ suite('real PostgreSQL UAT and negative flows',()=>{
  });
  it('audits staff creation and enforces organisation-scoped role changes without Super Admin escalation',async()=>{
   const email='freshprep-ci-staff-'+Date.now()+'@example.invalid';
-  const created=await request('/admin/staff','POST',{email,password:'FreshPrep-staff-password-2026!',roles:['OPERATOR']});
+  const created=await request('/v1/admin/staff','POST',{email,password:'FreshPrep-staff-password-2026!',roles:['OPERATOR']});
   expect(created.status).toBe(201);
   const staff=await created.json() as {id:string;roles:string[]};
   expect(staff.roles).toEqual(['OPERATOR']);
