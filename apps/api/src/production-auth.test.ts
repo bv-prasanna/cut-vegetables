@@ -99,6 +99,21 @@ describe('PostgreSQL JWT API contract',()=>{
   expect((await app.request('/v1/mfa/disable',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:'correct-and-long-password',code:'123456'})})).status).toBe(401);
   expect((await app.request('/v1/mfa/recovery-codes/regenerate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:'correct-and-long-password',code:'123456'})})).status).toBe(401);
  });
+ it('keeps invitation administration authenticated and reset responses generic when email is disabled',async()=>{
+  const {pool}=createMockPool();
+  const app=createProductionApp(pool,()=>now,secret);
+  const prior={RESEND_API_KEY:process.env.RESEND_API_KEY,EMAIL_FROM:process.env.EMAIL_FROM,PUBLIC_APP_URL:process.env.PUBLIC_APP_URL};
+  delete process.env.RESEND_API_KEY;delete process.env.EMAIL_FROM;delete process.env.PUBLIC_APP_URL;
+  try{
+   const reset=await app.request('/auth/password-reset/request',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'unknown@example.com'})});
+   expect(reset.status).toBe(202);
+   expect(await reset.json()).toEqual({message:'If an active account matches that email address, password reset instructions will be sent.'});
+   expect((await app.request('/v1/invitations')).status).toBe(401);
+   expect((await app.request('/v1/invitations',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'new@example.com',role:'CUSTOMER_BUYER'})})).status).toBe(401);
+  }finally{
+   for(const [key,value] of Object.entries(prior)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
+  }
+ });
  it('denies unauthenticated access to superadmin endpoints',async()=>{
   const {pool}=createMockPool();
   const app=createProductionApp(pool,()=>now,secret);

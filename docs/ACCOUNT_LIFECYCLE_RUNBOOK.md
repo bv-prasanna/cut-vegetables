@@ -34,7 +34,7 @@ Migration \`0026_account_lifecycle.sql\` adds \`users.email_verified_at\`, \`pas
 5. The API atomically consumes the token, updates the password, marks mailbox proof, revokes every active session and deletes outstanding MFA challenges.
 6. Sign in again. Replayed or expired links are rejected.
 
-The request limit is three reset-token creations per account per hour. Tokens are 256-bit random values; only SHA-256 digests are stored.
+The request limit is three reset-token creations per account per hour, in addition to the shared PostgreSQL-backed 20-request/minute client-IP throttle. Client IP is derived from the socket peer and only trusted configured proxies may supply forwarding-chain information. Tokens are 256-bit random values; only SHA-256 digests are stored.
 
 ## Organisation invitation API
 

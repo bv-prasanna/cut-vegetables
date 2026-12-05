@@ -6,6 +6,8 @@ import type {Role} from './authorization.js';
 import {isRole} from './authorization.js';
 import {digestToken,passwordHash} from './security.js';
 import {writeSecurityAudit} from './security-audit.js';
+import {resolveClientIp} from './client-ip.js';
+import {clientLoginScope,loginLocked,consumeClientLoginAttempt} from './login-guard.js';
 import {actionEmailHtml,actionUrl,emailDeliveryConfigured,sendTransactionalEmail} from './transactional-email.js';
 type Env={Variables:{userId:string;organizationId:string;roles:Role[];requestId:string;sessionId:string}};
 const genericReset={message:'If an active account matches that email address, password reset instructions will be sent.'};
@@ -16,6 +18,11 @@ export function createAccountLifecycleRoutes(pool:Pool,clock:()=>Date=()=>new Da
  app.post('/auth/password-reset/request',async c=>{
   const p=z.object({email:z.string().email().max(254)}).safeParse(await c.req.json().catch(()=>null));
   if(!p.success)return c.json({error:'A valid email address is required'},400);
+  const clientAddress=resolveClientIp(c.env,c.req.header('x-forwarded-for'),process.env.TRUSTED_PROXY_IPS||'');
+  if(clientAddress){
+   const scope=clientLoginScope(clientAddress);
+   if(await loginLocked(pool,scope,clock())||await consumeClientLoginAttempt(pool,scope,clock()))return c.json({error:'Too many requests. Try again later.'},429);
+  }
   if(!emailDeliveryConfigured())return c.json(genericReset,202);
   const user=await pool.query<{id:string;email:string}>('SELECT id,email FROM users WHERE lower(email)=lower($1) AND active=true',[p.data.email.trim().toLowerCase()]);
   if(!user.rowCount)return c.json(genericReset,202);
@@ -32,7 +39,7 @@ export function createAccountLifecycleRoutes(pool:Pool,clock:()=>Date=()=>new Da
    await pool.query('UPDATE password_reset_tokens SET consumed_at=$2 WHERE token_hash=$1',[hash,clock()]);
    console.error(JSON.stringify({level:'error',event:'password_reset_email_delivery_failed',requestId:c.get('requestId')}));
   }
-  await writeSecurityAudit(pool,{actorUserId:user.rows[0].id,targetUserId:user.rows[0].id,eventType:'PASSWORD_RESET_REQUESTED',outcome:'SUCCESS',requestId:c.get('requestId')});
+  await writeSecurityAudit(pool,{actorUserId:null,targetUserId:user.rows[0].id,eventType:'PASSWORD_RESET_REQUESTED',outcome:'SUCCESS',requestId:c.get('requestId')});
   return c.json(genericReset,202);
  });
  app.post('/auth/password-reset/complete',async c=>{
@@ -100,9 +107,11 @@ export function createAccountLifecycleRoutes(pool:Pool,clock:()=>Date=()=>new Da
   const client=await pool.connect();let userId='',organizationId='';
   try{
    await client.query('BEGIN');
-   const inv=await client.query<{id:string;organization_id:string;email:string;role:string}>('SELECT id,organization_id,email,role FROM organization_invitations WHERE token_hash=$1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>$2 FOR UPDATE',[digestToken(p.data.token),clock()]);
+   const inv=await client.query<{id:string;organization_id:string;email:string;role:string;invited_by:string}>('SELECT id,organization_id,email,role,invited_by FROM organization_invitations WHERE token_hash=$1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>$2 FOR UPDATE',[digestToken(p.data.token),clock()]);
    if(!inv.rowCount){await client.query('ROLLBACK');return c.json(genericInvite,400);}
    organizationId=inv.rows[0].organization_id;const email=inv.rows[0].email;
+   const inviter=await client.query<{active:boolean;authorized:boolean}>('SELECT u.active,EXISTS(SELECT 1 FROM memberships m WHERE m.user_id=u.id AND m.organization_id=$2 AND m.role IN (\'SUPERADMIN\',\'ADMIN\')) AS authorized FROM users u WHERE u.id=$1',[inv.rows[0].invited_by,inv.rows[0].organization_id]);
+   if(!inviter.rowCount||!inviter.rows[0].active||!inviter.rows[0].authorized){await client.query('UPDATE organization_invitations SET revoked_at=$2 WHERE id=$1',[inv.rows[0].id,clock()]);await client.query('COMMIT');return c.json(genericInvite,400);}
    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);
    const user=await client.query<{id:string;active:boolean}>('SELECT id,active FROM users WHERE lower(email)=lower($1) FOR UPDATE',[email]);
    if(user.rowCount&&!user.rows[0].active){await client.query('ROLLBACK');return c.json(genericInvite,400);}
