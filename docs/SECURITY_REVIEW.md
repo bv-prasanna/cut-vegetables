@@ -135,3 +135,17 @@ The audit workflow currently generates npm lock data during CI because the repos
 - Unit tests cover audit privacy. PostgreSQL integration tests cover session revocation and audit immutability.
 
 All these changes remain on PR #2 and are not active on main until full CI passes and the PR is merged. MFA, recovery, invitations and refresh-token rotation remain outstanding.
+
+
+## MFA/TOTP implementation added on the security branch (pending CI/merge)
+
+- RFC 6238-compatible six-digit TOTP with ±1 time-step verification and replay prevention via persisted counter.
+- TOTP secrets encrypted at rest with AES-256-GCM. `MFA_ENCRYPTION_KEY` is required to enrol; use a secret with at least 32 random bytes and keep it in the deployment secret manager.
+- One-time recovery codes are generated once, stored as SHA-256 hashes, compared without early exit and consumed on use.
+- Login returns a five-minute, single-use MFA challenge when the account has MFA enabled. Five failed challenge attempts consume the challenge.
+- MFA enrollment requires password re-authentication, an authenticator confirmation, and returns recovery codes once.
+- MFA disable requires password re-authentication and an unused TOTP/recovery code.
+- Optional staged enforcement via `MFA_ENFORCE_ROLES=SUPERADMIN,ADMIN`. Keep this unset until all affected accounts have enrolled, then enable it; otherwise those users will be denied new logins.
+- Web portal now handles MFA login challenges and provides a Security workspace for MFA enrollment, recovery codes, session inventory and revocation.
+
+Limitations: MFA is opt-in unless `MFA_ENFORCE_ROLES` is configured. Recovery codes are displayed only at enrollment; a recovery-code regeneration flow is still needed. Encryption-key rotation procedure and independent MFA security review remain release requirements. This code is on PR #2 and is not live on main pending CI and review.
