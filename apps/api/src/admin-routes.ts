@@ -3,9 +3,9 @@ import {z} from 'zod';
 import type {Pool} from 'pg';
 import {passwordHash} from './security.js';
 import {permissions,canAny,isRole,type Role} from './authorization.js';
-import {inTransaction,BusinessFailure,respondError,recordEvent,systemEvent} from './ops-db.js';
+import {inTransaction,BusinessFailure,respondError,recordEvent,systemEvent,logInternalError} from './ops-db.js';
 
-type Env={Variables:{userId:string;organizationId:string;roles:Role[]}};
+type Env={Variables:{userId:string;organizationId:string;roles:Role[];requestId?:string}};
 const roles=z.array(z.string().refine(isRole,{message:'Unknown role'})).min(1).max(4)
  .refine(items=>new Set(items).size===items.length,{message:'Duplicate role'});
 const password=z.string().min(12).max(1024);
@@ -26,8 +26,8 @@ export function createAdminRoutes(pool:Pool){
  const app=new Hono<Env>();
  app.onError((err,c)=>{
   const e=respondError(err);
-  if(e.status===500)console.error('Admin API failure',err);
-  return c.json({error:e.message},e.status);
+  if(e.status===500)logInternalError('admin-routes',err,c.get('requestId'));
+  return c.json(e.status===500?{error:e.message,requestId:c.get('requestId')}:{error:e.message},e.status);
  });
  app.get('/admin/roles',c=>{
   authorizedAdmin(c);

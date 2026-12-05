@@ -2,10 +2,10 @@ import {Hono} from 'hono';
 import {z} from 'zod';
 import type {Pool} from 'pg';
 import {canAny,type Role} from './authorization.js';
-import {BusinessFailure,inTransaction,recordEvent,systemEvent,respondError} from './ops-db.js';
+import {BusinessFailure,inTransaction,recordEvent,systemEvent,respondError,logInternalError} from './ops-db.js';
 import {geoEventSchema} from './geo-events.js';
 import {localDate} from './scheduling.js';
-type Env={Variables:{userId:string;organizationId:string;roles:Role[]}};
+type Env={Variables:{userId:string;organizationId:string;roles:Role[];requestId?:string}};
 const uuid=z.string().uuid();
 const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>{try{localDate(v);return true;}catch{return false;}});
 const event=geoEventSchema.optional();
@@ -35,7 +35,7 @@ async function assertNoApprovedOverlap(tx:any,contractId:string,variantId:string
 }
 export function createCommercialRoutes(pool:Pool){
  const app=new Hono<Env>();
- app.onError((err,c)=>{const e=respondError(err);if(e.status===500)console.error('Commercial API failed',err);return c.json({error:e.message},e.status);});
+ app.onError((err,c)=>{const e=respondError(err);if(e.status===500)logInternalError('commercial-routes',err,c.get('requestId'));return c.json(e.status===500?{error:e.message,requestId:c.get('requestId')}:{error:e.message},e.status);});
  app.get('/admin/contracts/customers',async c=>{
   if(!canAny(c.get('roles'),'contracts:read')&&!canAny(c.get('roles'),'contracts:manage')&&!canAny(c.get('roles'),'contracts:propose'))throw new BusinessFailure(403,'Permission denied');
   const q=await pool.query("SELECT org.id AS organization_id,org.name AS organization_name,k.id AS kitchen_id,k.name AS kitchen_name,k.address,k.zone_code FROM kitchens k JOIN organizations org ON org.id=k.organization_id WHERE k.producer_organization_id=$1 AND k.active=true AND org.kind='CUSTOMER' ORDER BY org.name,k.name LIMIT 1000",[c.get('organizationId')]);

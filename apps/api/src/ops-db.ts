@@ -47,3 +47,9 @@ export function respondError(error:unknown):{status:400|403|404|409|422|500;mess
  // Never include DB/PG details or user information in an HTTP response.
  return {status:500,message:'Internal server error'};
 }
+
+/** Log only safe error metadata. Never serialize raw exceptions, SQL text or request data. */
+export function logInternalError(component:string,error:unknown,requestId?:string):void{
+ const errorType=error instanceof Error?error.name:'UnknownError';
+ console.error(JSON.stringify({level:'error',event:'api_unhandled_error',component,errorType,requestId}));
+}

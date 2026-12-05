@@ -2,10 +2,10 @@ import {Hono} from 'hono';
 import {z} from 'zod';
 import type {Pool} from 'pg';
 import {canAny,type Role} from './authorization.js';
-import {BusinessFailure,inTransaction,recordEvent,systemEvent,respondError} from './ops-db.js';
+import {BusinessFailure,inTransaction,recordEvent,systemEvent,respondError,logInternalError} from './ops-db.js';
 import {notifyOrganization} from './notification-service.js';
 import {localDate} from './scheduling.js';
-type Env={Variables:{userId:string;organizationId:string;roles:Role[]}};
+type Env={Variables:{userId:string;organizationId:string;roles:Role[];requestId?:string}};
 const uuid=z.string().uuid();
 const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>{try{localDate(v);return true;}catch{return false;}});
 const receiptInput=z.object({
@@ -20,7 +20,7 @@ function parse<T extends z.ZodTypeAny>(value:unknown,schema:T):z.infer<T>{const 
 function idParam(c:{req:{param:(key:string)=>string}},key:string){const r=uuid.safeParse(c.req.param(key));if(!r.success)throw new BusinessFailure(400,'Invalid resource ID');return r.data;}
 export function createFinanceRoutes(pool:Pool){
  const app=new Hono<Env>();
- app.onError((err,c)=>{const e=respondError(err);if(e.status===500)console.error('Finance API failed',err);return c.json({error:e.message},e.status);});
+ app.onError((err,c)=>{const e=respondError(err);if(e.status===500)logInternalError('finance-routes',err,c.get('requestId'));return c.json(e.status===500?{error:e.message,requestId:c.get('requestId')}:{error:e.message},e.status);});
  app.get('/finance/statements/me',async c=>{
   requirePermission(c.get('roles'),'invoices:read');
   return statement(c,c.get('organizationId'));

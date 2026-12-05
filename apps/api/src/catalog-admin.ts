@@ -2,9 +2,9 @@ import {Hono} from 'hono';
 import {z} from 'zod';
 import type {Pool} from 'pg';
 import {canAny,type Role} from './authorization.js';
-import {BusinessFailure,inTransaction,recordEvent,systemEvent,respondError} from './ops-db.js';
+import {BusinessFailure,inTransaction,recordEvent,systemEvent,respondError,logInternalError} from './ops-db.js';
 import {geoEventSchema} from './geo-events.js';
-type Env={Variables:{userId:string;organizationId:string;roles:Role[]}};
+type Env={Variables:{userId:string;organizationId:string;roles:Role[];requestId?:string}};
 const uuid=z.string().uuid();
 const positive=z.number().int().positive();
 const event=z.object({event:geoEventSchema.optional()});
@@ -49,7 +49,7 @@ export function createCatalogAdminRoutes(pool:Pool){
  const app=new Hono<Env>();
  app.onError((err,c)=>{
   const error=respondError(err);
-  if(error.status===500)console.error('Catalogue API failed',err);
+  if(error.status===500)logInternalError('catalog-admin',err,c.get('requestId'));
   return c.json({error:error.message},error.status);
  });
  app.get('/admin/vegetables',async c=>{

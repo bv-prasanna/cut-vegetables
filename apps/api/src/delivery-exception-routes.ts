@@ -3,10 +3,10 @@ import {z} from 'zod';
 import type {Pool} from 'pg';
 import {canAny,type Role} from './authorization.js';
 import {geoEventSchema} from './geo-events.js';
-import {BusinessFailure,inTransaction,recordEvent,requireRow,respondError} from './ops-db.js';
+import {BusinessFailure,inTransaction,recordEvent,requireRow,respondError,logInternalError} from './ops-db.js';
 import {notifyOrganization} from './notification-service.js';
 
-type Env={Variables:{userId:string;organizationId:string;roles:Role[]}};
+type Env={Variables:{userId:string;organizationId:string;roles:Role[];requestId?:string}};
 const uuid=z.string().uuid();
 const attemptSchema=z.object({
  outcome:z.enum(['FAILED','PARTIAL']),
@@ -29,7 +29,7 @@ function id(c:Context<Env>){
 }
 export function createDeliveryExceptionRoutes(pool:Pool){
  const app=new Hono<Env>();
- app.onError((err,c)=>{const e=respondError(err);if(e.status===500)console.error('Delivery exception API error',err);return c.json({error:e.message},e.status);});
+ app.onError((err,c)=>{const e=respondError(err);if(e.status===500)logInternalError('delivery-exception-routes',err,c.get('requestId'));return c.json(e.status===500?{error:e.message,requestId:c.get('requestId')}:{error:e.message},e.status);});
  app.get('/delivery/stops/:id/attempts',async c=>{
   permission(c,'delivery:read');
   const rows=await pool.query(`SELECT da.id,da.attempt_number,da.outcome,da.reason_code,da.notes,da.delivered_grams,da.occurred_at,u.email AS recorded_by
