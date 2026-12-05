@@ -1,0 +1,54 @@
+# FreshPrep security implementation plan
+
+**Baseline:** `c83eea8191c658820733cade36713b3d0e41c315`  
+**Owner:** Engineering  
+**Policy:** security-first; fail closed; no production claims without CI and deployment evidence.
+
+## Implementation principles
+
+1. Preserve the existing TypeScript/Hono/PostgreSQL architecture.
+2. Use cryptographically random, single-use tokens; persist only keyed or salted digests; never log token material.
+3. Scope every identity operation to the authenticated organisation and verify inviter/admin permissions server-side.
+4. Use database transactions and unique constraints for one-time consumption, session rotation and recovery-code use.
+5. Do not trust forwarded client IP headers unless the deployment explicitly configures a trusted proxy chain.
+6. MFA secrets must be encrypted at rest with a separately managed key; do not store a TOTP seed as plaintext or commit encryption keys.
+7. Do not implement email-delivered account flows until a real delivery provider and sender/domain are configured. A token endpoint without a secure delivery channel is not production-ready.
+8. Add migration rollback/forward guidance, API negative tests, PostgreSQL concurrency tests and operator documentation for every lifecycle change.
+
+## Ordered work packages
+
+| Priority | Work package | Required acceptance evidence | Dependency |
+|---|---|---|---|
+| P0 | Update and reconcile security/requirements docs | Current main SHA, CI run, known gaps and release decision | Complete in this documentation batch |
+| P1 | Security CI gates | Dependency audit with lockfile; secret scanning; TypeScript/static checks; SARIF or actionable reports; no silent critical/high vulnerabilities | Inspect lockfile and workflow |
+| P1 | Shared abuse controls | DB-backed or shared-store rate limits for login/recovery/invite/MFA; trusted-proxy allow-list; spoofed-header tests | Deployment proxy topology |
+| P1 | Password change/reset | Single-use hashed tokens, expiry, generic request response, atomic consume, session revocation, audit event, integration tests | Email provider for delivery |
+| P1 | Invitations | Organisation/role scope, inviter permission, one-time hashed token, expiry, pending membership lifecycle, audit event, duplicate/concurrency tests | Email provider and approved invitation policy |
+| P1 | MFA | TOTP enrollment/confirmation, encrypted secret storage, replay prevention, step-up for privileged roles, hashed recovery codes, audited reset | Secret encryption key management and recovery policy |
+| P1 | Refresh/session lifecycle | Rotating opaque refresh token, hash at rest, family/reuse detection, session inventory, logout/revoke-all, password-reset invalidation | Schema and mobile secure storage |
+| P1 | Security audit trail | Append-only security events, actor/org/session/request IDs, retention, export permission and redaction tests | Audit policy |
+| P1 | Authorization assurance | Cross-tenant tests across every resource; privilege escalation tests; role matrix coverage | Full route inventory |
+| P0 | Production assurance | TLS/network checks, secret rotation, backup/restore drill, monitoring, incident runbook and independent penetration test | Deployment access and operator sign-off |
+
+## Explicit non-goals / safeguards
+
+- Do not call registration/reset OTP “MFA” unless a second factor is enforced during login.
+- Do not use BuildPro's process-local rate limiter as a multi-instance FreshPrep control.
+- Do not trust `X-Forwarded-For` from arbitrary clients.
+- Do not store password reset, invitation, refresh or recovery tokens in plaintext.
+- Do not return whether an email or organisation exists from recovery/invitation request endpoints.
+- Do not silently downgrade privileged users when MFA is unavailable; enforce the approved policy and provide audited recovery.
+- Do not enable public registration or an HTTP Super Admin bootstrap route.
+
+## Release gates
+
+- Every package has a migration, API contract, positive and negative tests, tenant-isolation tests, audit coverage and docs.
+- PostgreSQL integration tests verify expiry, single-use, concurrent redemption and revocation.
+- API, web, mobile and browser UAT workflows pass on the resulting commit.
+- Critical/high dependency or static-analysis findings are triaged and fixed or formally accepted with compensating controls.
+- Security review and release-readiness documents reflect actual code, CI and infrastructure evidence.
+- No public production release until independent security testing and operational P0 controls are signed off.
+
+## Current implementation status
+
+This document defines the next work packages; it does not claim these features are implemented. The first code batch is to inspect the exact migration/auth architecture and add safe automated security scanning without introducing unreviewed runtime dependencies. Account lifecycle features follow only with a secure token delivery and key-management configuration.
