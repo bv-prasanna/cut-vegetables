@@ -123,3 +123,15 @@ The first npm audit run against the generated root workspace dependency tree rep
 The first mobile audit reported 22 advisories (3 high, 19 moderate), including transitive Expo/React Native build-tool dependencies (`glob`, `minimatch`, `postcss`, `tar`, `image-size`). The branch adds explicit patched transitive overrides for those packages. The latest full audit must pass before merge; do not classify the mobile dependency findings as resolved based only on the override declaration.
 
 The audit workflow currently generates npm lock data during CI because the repository does not yet commit root/mobile lockfiles. This detects current resolved vulnerabilities but does not yet provide deterministic dependency installation. Committing reviewed lockfiles is a follow-up release-quality requirement.
+
+
+## Additional implementation — session inventory and security audit (security branch)
+
+- Migration `0020_auth_session_inventory.sql` adds stable session IDs, creation timestamps, last-seen metadata and active-session lookup indexes.
+- Authenticated users can list their own sessions, revoke one of their sessions, or revoke all sessions other than the current one.
+- A Super Admin can revoke all active sessions within the Super Admin's current organisation. The route is explicitly role-gated and does not cross organisation boundaries.
+- Migration `0021_security_audit_events.sql` adds an append-only audit ledger with immutable-row triggers and indexes by organisation and actor.
+- Login success/failure/throttle outcomes, session creation and session revocation actions are written to the audit ledger. IP addresses and user agents are SHA-256 hashed; raw values, credentials and tokens are not written.
+- Unit tests cover audit privacy. PostgreSQL integration tests cover session revocation and audit immutability.
+
+All these changes remain on PR #2 and are not active on main until full CI passes and the PR is merged. MFA, recovery, invitations and refresh-token rotation remain outstanding.
