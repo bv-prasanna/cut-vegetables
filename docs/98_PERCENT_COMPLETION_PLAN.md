@@ -1,9 +1,9 @@
 # FreshPrep — 98% module completion plan
 
-**Status date:** 27 November 2026  
+**Status date:** 5 December 2026  
 **Repository:** bv-prasanna/cut-vegetables  
-**Current main commit:** 17f8fb7139ed607ccc71263b9696015dd815a384  
-**Latest CI run:** 45892898778 — 4/4 jobs passed  
+**Current main commit:** 6d72de49c53d71771644694b1ee9c6c367360fca  
+**Latest CI run:** 47535188205 (#390) — 4/4 jobs passed on 5 December 2026  
 **Release state:** private staging candidate only; customer UAT is not certified and production is not ready.
 
 ## What 98% means
@@ -109,3 +109,20 @@ The percentages below are engineering estimates of implemented functionality, no
 ## Business decisions still required
 
 The BRD v3 still requires confirmation of launch service zones, cut-size tolerances, prices/effective dates, minimum quantities, substitutions, GST/billing, credit limits/terms, delivery charges, recurrence notice period, holidays/blackouts, promotion stacking, loyalty earn/redemption/expiry and return/dispute timelines. These cannot be safely invented in code.
+
+
+## Security hardening and latest verified quality gate (5 December 2026)
+
+Security review: [SECURITY_REVIEW.md](./SECURITY_REVIEW.md). The 5 December hardening batch added exact HTTPS-only production CORS origin validation, rejected wildcard/path/credential origins, capped request bodies at 1 MiB, added server-generated correlation IDs, and replaced raw exception logging in all 15 API subrouters with safe structured metadata. Regression tests cover the new controls and ensure exception messages/SQL are not logged.
+
+BuildPro-aligned controls still outstanding in FreshPrep are explicitly tracked: MFA/OTP, invitation and password recovery/change, refresh-token/session inventory, shared client/IP rate limiting, complete security audit events, SCA/SAST/secret scanning, independent penetration testing and verified infrastructure controls.
+
+Latest UAT Quality Gate run [#390](https://github.com/bv-prasanna/cut-vegetables/actions/runs/47535188205) passed all four jobs: API/Web, PostgreSQL integration, Expo mobile and Chromium browser UAT. Test/coverage measurements from this run:
+
+| Area | Test files | Tests passed | Tests skipped | Statements | Branches | Functions | Lines |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| API | 31 passed, 1 skipped | 160 | 17 | 50.47% | 66.76% | 68.53% | 50.47% |
+| Web | 22 passed | 55 | 0 | 61.61% | 72.78% | 26.46% | 61.61% |
+| Mobile | 8 passed | 48 | 0 | 28.24% | 90.99% | 85.71% | 28.24% |
+
+Coverage is measured automated-code coverage, not BRD requirement completion. In particular, mobile line coverage and web function coverage remain low; do not infer 98% product completion from a green CI run. The overall BRD estimate above remains the historical 24 November estimate until a fresh requirement-by-requirement traceability review is completed.

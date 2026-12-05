@@ -2,7 +2,7 @@
 
 **Review date:** 5 December 2026  
 **Repository:** `bv-prasanna/cut-vegetables`  
-**Reviewed baseline:** `main` through the security-hardening commits in this review  
+**Reviewed baseline:** `main` at `6d72de49c53d71771644694b1ee9c6c367360fca`  
 **Reference implementation:** `bv-prasanna/build-pro` (BuildPro)
 
 ## Executive assessment
@@ -93,6 +93,14 @@ FreshPrep already has different or stronger choices in several areas:
 - Add periodic restore tests, dependency updates, log redaction checks and security regression review.
 - Verify mobile secure storage, release signing, device-loss response and session revocation on a physical device.
 - If file upload is introduced, use quarantined object storage, content signature validation, malware scanning and short-lived signed download URLs.
+
+## Latest verification evidence (5 December 2026)
+
+- UAT Quality Gate [run #390](https://github.com/bv-prasanna/cut-vegetables/actions/runs/47535188205): **4/4 jobs passed** (API/Web, PostgreSQL 16 integration, Expo mobile, Chromium browser UAT).
+- API: 160 passed, 17 skipped; API test files 31 passed, 1 skipped; 50.47% lines, 66.76% branches, 68.53% functions.
+- Web: 55 passed; 61.61% lines, 72.78% branches, 26.46% functions.
+- Mobile: 48 passed; 28.24% lines, 90.99% branches, 85.71% functions.
+- GitHub rulesets endpoint returned no repository rulesets. Branch-protection details could not be read with the connected GitHub permission, so required-review/branch-protection enforcement remains unverified.
 
 ## Release decision
 

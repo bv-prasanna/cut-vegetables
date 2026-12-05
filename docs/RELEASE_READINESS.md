@@ -6,10 +6,9 @@
 
 - Customer UAT: **NOT CERTIFIED**
 - Production release: **NOT READY**
-- Security review: [SECURITY_REVIEW.md](./SECURITY_REVIEW.md) — hardening batch committed; CI and live deployment verification pending.
-- Main baseline before this security batch: `1b5cf556aa61c1165fb933431d91f5564a833938`
-- Current security batch commits: see Git history for CORS/body-limit/correlation hardening.
-- Latest prior verified UAT Quality Gate: run #379 on 4 December 2026, 4/4 jobs passed. This predates the security hardening in this update.
+- Security review: [SECURITY_REVIEW.md](./SECURITY_REVIEW.md) — application hardening committed and automated CI verified; live deployment/security assurance remains pending.
+- Current main commit: `6d72de49c53d71771644694b1ee9c6c367360fca`
+- Latest verified UAT Quality Gate: [run #390](https://github.com/bv-prasanna/cut-vegetables/actions/runs/47535188205), 4/4 jobs passed on 5 December 2026.
 
 ## Security controls implemented
 
@@ -21,6 +20,8 @@
 - 1 MiB request-body limit, standard security headers, no-store response policy and server-generated correlation IDs.
 - Generic internal error responses and structured logs that avoid exception-message disclosure.
 - Automated negative tests for anonymous access, client-supplied role spoofing, JWT tampering/revocation and route permission denial.
+
+Latest coverage from run #390: API 50.47% lines / 66.76% branches; Web 61.61% lines / 72.78% branches; Mobile 28.24% lines / 90.99% branches. These are test coverage metrics, not security scores or requirement completion.
 
 ## Remaining security blockers
 
