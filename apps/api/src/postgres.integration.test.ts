@@ -93,7 +93,7 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   expect(await status.json()).toMatchObject({enabled:false,remainingBackupCodes:0});
   expect((await request('/v1/mfa/enrol','POST',{password:'wrong-password'})).status).toBe(401);
   const enrollment=await request('/v1/mfa/enrol','POST',{password:adminPassword});
-  expect(enrollment.status).toBe(200);
+  expect(enrollment.status,await enrollment.clone().text()).toBe(200);
   const setup=await enrollment.json() as {secret:string;otpauthUri:string};
   expect(setup.otpauthUri).toContain('otpauth://totp/');
   const confirmed=await request('/v1/mfa/confirm','POST',{code:totpAt(setup.secret,new Date()).code});
