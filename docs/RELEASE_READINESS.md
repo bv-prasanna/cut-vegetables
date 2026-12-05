@@ -49,16 +49,19 @@ All-green CI is evidence of automated code checks, not visual sign-off, regulato
 See [SECURITY_REVIEW.md](./SECURITY_REVIEW.md), [SECURITY_IMPLEMENTATION_PLAN.md](./SECURITY_IMPLEMENTATION_PLAN.md), [98_PERCENT_COMPLETION_PLAN.md](./98_PERCENT_COMPLETION_PLAN.md), [FINAL_UAT_CHECKLIST.md](./FINAL_UAT_CHECKLIST.md), [JWT_DEPLOYMENT.md](./JWT_DEPLOYMENT.md) and [RECURRING_ORDERS.md](./RECURRING_ORDERS.md).
 
 
-## Pending security PR
+## Security PR #2 — latest validation
 
-PR [#2](https://github.com/bv-prasanna/cut-vegetables/pull/2) adds trusted-proxy client IP throttling, dependency audit, secret scanning and static security analysis. It is not merged and does not change the main release gate. The dependency audit exposed vulnerable mobile toolchain packages; the branch has added direct dependency upgrades and mobile transitive overrides, which remain subject to a full clean CI run. Do not promote the PR or configure `TRUSTED_PROXY_IPS` in production until tests and the hosting proxy topology have been verified.
+PR [#2](https://github.com/bv-prasanna/cut-vegetables/pull/2) remains unmerged and does not change the main release gate. Latest full quality gate [run #457](https://github.com/bv-prasanna/cut-vegetables/actions/runs/47552524125) passed **7/7 jobs**: API/Web, PostgreSQL 16 integration, Expo mobile, Chromium browser UAT, npm dependency audit, Gitleaks and Semgrep.
 
+The branch includes trusted-proxy-aware PostgreSQL IP throttling; session inventory and revocation; append-only audit ledger and Super Admin search; TOTP MFA on web/mobile; password change; one-time recovery-code regeneration; dual-key MFA encryption rotation; and CI security gates. Migrations through `0025_security_audit_mfa_key_rotation.sql` must be applied before application deployment.
 
-## Session security and audit additions — pending PR validation
+## Remaining security release blockers
 
-PR #2 now also includes per-user session inventory, individual revocation, revoke-other-sessions, Super Admin organisation-wide revocation and an append-only security audit ledger. The new migrations are `0020_auth_session_inventory.sql` and `0021_security_audit_events.sql`. PostgreSQL integration tests assert session invalidation and audit immutability. Do not deploy before the latest complete CI run passes and PR #2 is reviewed/merged.
+1. **Email account lifecycle:** verified-email password reset and invitation delivery are not implemented. Configure and verify a transactional email provider and sender domain before enabling these flows.
+2. **Session lifecycle:** refresh-token rotation/reuse detection remains open. Mobile access tokens are intentionally memory-only until a persistent-session design is approved.
+3. **Audit operations:** retention policy, alerting and broader role-change/privileged finance event coverage remain open.
+4. **MFA rollout:** MFA is opt-in by default. Do not enable `MFA_ENFORCE_ROLES=SUPERADMIN,ADMIN` until every affected account has enrolled and the recovery process is approved.
+5. **Infrastructure:** verify actual trusted proxy chain, TLS, database network restrictions, backups/restore, monitoring, rollback and incident response.
+6. **Independent assurance:** complete an independent penetration test and security review before public production use.
 
-
-## MFA and account-security UI — pending PR validation
-
-The security branch adds TOTP MFA enrollment/login challenge/recovery codes and a web Security workspace. MFA is opt-in by default. Privileged-role enforcement is staged with `MFA_ENFORCE_ROLES` and must not be enabled until all existing privileged users have enrolled and client login UX is validated. Mobile MFA UX, recovery-code regeneration, key rotation runbook, password recovery, invitations and refresh-token rotation remain open.
+The branch remains unmerged; all controls above are PR code and are not active on `main`.
