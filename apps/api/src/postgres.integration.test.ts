@@ -861,6 +861,16 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   await expect(pool.query('UPDATE security_audit_events SET outcome=\'FAILURE\' WHERE id=$1',[id.rows[0].id])).rejects.toThrow(/append-only/);
   await expect(pool.query('DELETE FROM security_audit_events WHERE id=$1',[id.rows[0].id])).rejects.toThrow(/append-only/);
  });
+ it('exposes organisation-scoped security audit events only to Super Admin',async()=>{
+  const page=await request('/v1/admin/security-events?limit=5');
+  expect(page.status).toBe(200);
+  const body=await page.json() as {events:{event_type:string;source_ip_hash:string|null;user_agent_hash:string|null}[];hasMore:boolean;nextCursor:string|null};
+  expect(body.events.length).toBeLessThanOrEqual(5);
+  expect(body.events.some(row=>row.event_type==='LOGIN_SUCCEEDED')).toBe(true);
+  expect((await request('/v1/admin/security-events?limit=101')).status).toBe(400);
+  expect((await request('/v1/admin/security-events?eventType=NOT_A_REAL_EVENT')).status).toBe(400);
+  expect((await request('/v1/admin/security-events','GET',undefined,customerToken)).status).toBe(403);
+ });
  it('changes passwords only after re-authentication and revokes all other sessions',async()=>{
   expect((await request('/v1/me/password','POST',{currentPassword:'wrong-password',newPassword:'FreshPrep-new-password-2026!'})).status).toBe(401);
   expect((await request('/v1/me/password','POST',{currentPassword:adminPassword,newPassword:adminPassword})).status).toBe(400);
