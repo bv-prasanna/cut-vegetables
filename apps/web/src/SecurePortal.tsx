@@ -17,6 +17,7 @@ type Session={accessToken:string;tokenType:string;expiresInSeconds:number};
 type Profile={userId:string;organizationId:string;roles:string[]};
 type Overview={staff:number;activeKitchens:number;ordersByState:{state:string;count:number}[]};
 type Staff={id:string;email:string;roles:string[];active:boolean};
+type Invitation={id:string;email:string;role:string;expires_at:string;accepted_at:string|null;revoked_at:string|null};
 type Kitchen={kitchen_id:string;kitchen_name:string;organization_name:string;address:string;zone_code:string};
 type Task={delivery_date?:string;deliveryDate?:string;slot_label?:string;slotLabel?:string;vegetable?:string;preparation?:string;size?:string;required_grams?:number;order_count?:number;state?:string;order_id?:string;
  id?:string;received_grams?:number;usable_grams?:number;rejected_grams?:number;input_grams?:number;output_grams?:number;waste_grams?:number;supplier_lot?:string;};
@@ -30,12 +31,13 @@ export default function SecurePortal({onHome}:{onHome:()=>void}){
  const[actionToken]=useState(()=>typeof window==='undefined'?'':new URLSearchParams(window.location.search).get('token')||'');
  const[accountMode,setAccountMode]=useState<'login'|'reset-request'|'reset-complete'|'invitation-accept'>(()=>typeof window!=='undefined'&&window.location.pathname.endsWith('/reset-password')?'reset-complete':typeof window!=='undefined'&&window.location.pathname.endsWith('/accept-invitation')?'invitation-accept':'login');
  const[session,setSession]=useState<Session|null>(null),[profile,setProfile]=useState<Profile|null>(null);
+ const[invitations,setInvitations]=useState<Invitation[]>([]);
  const[overview,setOverview]=useState<Overview|null>(null),[staff,setStaff]=useState<Staff[]>([]),[kitchens,setKitchens]=useState<Kitchen[]>([]);
  const[tasks,setTasks]=useState<Task[]>([]),[boardDate,setBoardDate]=useState(new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'})),[boardBusy,setBoardBusy]=useState(false),[boardRefresh,setBoardRefresh]=useState(0);
  const[tab,setTab]=useState<'Overview'|'Supply'|'Staff'|'Customers'|'Catalogue'|'Slots'|'Procurement'|'Cutting'|'Quality'|'Packing'|'Delivery'|'Marketing'|'Contracts'|'Support'|'Finance'|'Notifications'|'Security'>('Overview');
  const[generationDate,setGenerationDate]=useState(new Date(Date.now()+86_400_000).toISOString().slice(0,10));
  const[generationSummary,setGenerationSummary]=useState<Record<string,number>|null>(null);
- const[staffEmail,setStaffEmail]=useState(''),[staffPassword,setStaffPassword]=useState(''),[staffRole,setStaffRole]=useState('OPERATOR');
+ const[staffEmail,setStaffEmail]=useState(''),[staffRole,setStaffRole]=useState('OPERATOR');
  const[orgName,setOrgName]=useState(''),[contactEmail,setContactEmail]=useState(''),[contactPassword,setContactPassword]=useState(''),[kitchenName,setKitchenName]=useState(''),[address,setAddress]=useState(''),[zoneCode,setZoneCode]=useState('BENGALURU_DEMO');
  const[message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[showPassword,setShowPassword]=useState(false);
  const[mfaChallenge,setMfaChallenge]=useState(''),[mfaCode,setMfaCode]=useState('');
@@ -87,12 +89,13 @@ export default function SecurePortal({onHome}:{onHome:()=>void}){
   if(token)await request('/v1/logout',token,'POST').catch(()=>{});
  }
  async function reloadAdmin(token:string){
-  const[o,s,k]=await Promise.all([
+  const[o,s,k,i]=await Promise.all([
    request<Overview>('/v1/admin/overview',token),
    request<Staff[]>('/v1/admin/staff',token),
-   request<Kitchen[]>('/v1/admin/customers',token)
+   request<Kitchen[]>('/v1/admin/customers',token),
+   request<{invitations:Invitation[]}>('/v1/invitations',token)
   ]);
-  setOverview(o);setStaff(s);setKitchens(k);
+  setOverview(o);setStaff(s);setKitchens(k);setInvitations(i.invitations);
  }
  async function run(task:()=>Promise<unknown>,success:string){
   setBusy(true);setError('');setMessage('');
@@ -148,9 +151,13 @@ export default function SecurePortal({onHome}:{onHome:()=>void}){
  async function createStaff(e:React.FormEvent){
   e.preventDefault();if(!session)return;
   await run(async()=>{
-   await request('/v1/admin/staff',session.accessToken,'POST',{email:staffEmail,password:staffPassword,roles:[staffRole]});
-   setStaffEmail('');setStaffPassword('');
-  },'Staff account created. Credentials should be supplied privately to the new user.');
+   await request('/v1/invitations',session.accessToken,'POST',{email:staffEmail,role:staffRole});
+   setStaffEmail('');
+  },'Invitation email sent. The link expires in 48 hours.');
+ }
+ async function revokeInvitation(id:string){
+  if(!session)return;
+  await run(()=>request('/v1/invitations/'+id,session.accessToken,'DELETE'),'Invitation revoked.');
  }
  async function createCustomer(e:React.FormEvent){
   e.preventDefault();if(!session)return;
@@ -202,11 +209,10 @@ export default function SecurePortal({onHome}:{onHome:()=>void}){
  <button disabled={busy} onClick={()=>void generateOrders()} style={{background:'#165b38',color:'white',border:0,borderRadius:8,padding:'12px 15px',cursor:'pointer'}}>Generate due orders</button></div>
  {generationSummary&&<div role="status" className="fp-secure-line">{Object.entries(generationSummary).map(([status,count])=><span key={status}>{status}: {count}　</span>)}</div>}
  </section>}
- {tab==='Staff'&&canAdmin&&<div className="fp-secure-split"><section className="fp-secure-card"><h3>Create staff account</h3><form onSubmit={e=>void createStaff(e)}>
- <label>Email<input type="email" required value={staffEmail} onChange={e=>setStaffEmail(e.target.value)}/></label>
- <label>Temporary password (12+ characters)<input type="password" minLength={12} required value={staffPassword} onChange={e=>setStaffPassword(e.target.value)}/></label>
+ {tab==='Staff'&&canAdmin&&<div className="fp-secure-split"><section className="fp-secure-card"><h3>Invite staff member</h3><p>Send a secure, single-use invitation. New members set their own password; the link expires after 48 hours.</p><form onSubmit={e=>void createStaff(e)}>
+ <label>Email<input type="email" required maxLength={254} value={staffEmail} onChange={e=>setStaffEmail(e.target.value)}/></label>
  <label>Role<select value={staffRole} onChange={e=>setStaffRole(e.target.value)}>{[...(profile?.roles.includes('SUPERADMIN')?['ADMIN']:[]),...allowedRoles].map(r=><option key={r} value={r}>{r.replaceAll('_',' ')}</option>)}</select></label>
- <button disabled={busy}>Create staff account</button></form></section><section className="fp-secure-card"><h3>Registered staff</h3>{staff.map(s=><div className="fp-secure-line" key={s.id}><strong>{s.email}</strong><span>{s.roles.join(', ')}</span></div>)}</section></div>}
+ <button disabled={busy}>Send invitation →</button></form><h3 style={{marginTop:24}}>Recent invitations</h3>{invitations.length===0?<p>No invitations yet.</p>:invitations.map(i=><div className="fp-secure-line" key={i.id}><div><strong>{i.email}</strong><small>{i.role.replaceAll('_',' ')} · {i.accepted_at?'Accepted':i.revoked_at?'Revoked':new Date(i.expires_at).getTime()<Date.now()?'Expired':'Pending'}</small></div>{!i.accepted_at&&!i.revoked_at&&new Date(i.expires_at).getTime()>Date.now()&&<button type="button" disabled={busy} onClick={()=>void revokeInvitation(i.id)}>Revoke</button>}</div>)}</section><section className="fp-secure-card"><h3>Registered staff</h3>{staff.map(s=><div className="fp-secure-line" key={s.id}><div><strong>{s.email}</strong><small>{s.roles.join(', ')}</small></div><span>{s.active?'Active':'Inactive'}</span></div>)}</section></div>}
  {tab==='Customers'&&canAdmin&&<div className="fp-secure-split"><section className="fp-secure-card"><h3>Onboard a customer kitchen</h3><form onSubmit={e=>void createCustomer(e)}>
  <label>Business name<input required value={orgName} onChange={e=>setOrgName(e.target.value)}/></label>
  <label>Primary email<input type="email" required value={contactEmail} onChange={e=>setContactEmail(e.target.value)}/></label>

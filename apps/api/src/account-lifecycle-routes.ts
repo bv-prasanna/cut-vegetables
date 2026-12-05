@@ -12,7 +12,7 @@ import {actionEmailHtml,actionUrl,emailDeliveryConfigured,sendTransactionalEmail
 type Env={Variables:{userId:string;organizationId:string;roles:Role[];requestId:string;sessionId:string}};
 const genericReset={message:'If an active account matches that email address, password reset instructions will be sent.'};
 const genericInvite={error:'Invitation is invalid, expired, or already used'};
-const allowedInviteRoles=new Set(['ADMIN','CUSTOMER_ADMIN','CUSTOMER_BUYER','CUSTOMER_VIEWER','OPERATOR','QC','DISPATCH','FINANCE']);
+const allowedInviteRoles=new Set(['ADMIN','SALES','PROCUREMENT','STORE','CUSTOMER_ADMIN','CUSTOMER_BUYER','CUSTOMER_VIEWER','OPERATOR','PRODUCTION_SUPERVISOR','QC','PACKER','DISPATCH','DRIVER','FINANCE','MARKETING','AUDITOR']);
 export function createAccountLifecycleRoutes(pool:Pool,clock:()=>Date=()=>new Date()){
  const app=new Hono<Env>();
  app.post('/auth/password-reset/request',async c=>{

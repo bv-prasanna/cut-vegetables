@@ -15,7 +15,8 @@ describe('secure portal sign-in and access messaging',()=>{
  });
  it('sets expectations for unavailable self-service recovery without displaying a false success',()=>{
   const html=renderToStaticMarkup(<SecurePortal onHome={()=>{}}/>);
-  expect(html).toContain('Public registration and self-service password recovery are not yet available.');
+  expect(html).toContain('Forgot your password?');
+  expect(html).not.toContain('Public registration and self-service password recovery are not yet available.');
   expect(html).not.toContain('role="status"');
   expect(html).not.toContain('Signing in…');
  });
