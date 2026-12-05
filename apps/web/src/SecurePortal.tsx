@@ -25,13 +25,13 @@ const BASE=(import.meta.env.VITE_API_BASE_URL||'/api').replace(/\/$/,'');
 async function request<T>(path:string,token?:string,method='GET',payload?:unknown):Promise<T>{
  return apiRequest<T>(BASE,path,{token,method,payload});
 }
-const allowedRoles=['ADMIN','SALES','PROCUREMENT','STORE','OPERATOR','PRODUCTION_SUPERVISOR','QC','PACKER','DISPATCH','DRIVER','FINANCE','MARKETING','AUDITOR'];
+const allowedRoles=['SALES','PROCUREMENT','STORE','OPERATOR','PRODUCTION_SUPERVISOR','QC','PACKER','DISPATCH','DRIVER','FINANCE','MARKETING','AUDITOR'];
 export default function SecurePortal({onHome}:{onHome:()=>void}){
  const[email,setEmail]=useState(''),[password,setPassword]=useState(''),[organizationId,setOrganizationId]=useState('');
  const[actionToken]=useState(()=>typeof window==='undefined'?'':new URLSearchParams(window.location.search).get('token')||'');
  const[accountMode,setAccountMode]=useState<'login'|'reset-request'|'reset-complete'|'invitation-accept'>(()=>typeof window!=='undefined'&&window.location.pathname.endsWith('/reset-password')?'reset-complete':typeof window!=='undefined'&&window.location.pathname.endsWith('/accept-invitation')?'invitation-accept':'login');
  const[session,setSession]=useState<Session|null>(null),[profile,setProfile]=useState<Profile|null>(null);
- const[invitations,setInvitations]=useState<Invitation[]>([]);
+ const[invitations,setInvitations]=useState<Invitation[]>([]),[roleDrafts,setRoleDrafts]=useState<Record<string,string[]>>({});
  const[overview,setOverview]=useState<Overview|null>(null),[staff,setStaff]=useState<Staff[]>([]),[kitchens,setKitchens]=useState<Kitchen[]>([]);
  const[tasks,setTasks]=useState<Task[]>([]),[boardDate,setBoardDate]=useState(new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'})),[boardBusy,setBoardBusy]=useState(false),[boardRefresh,setBoardRefresh]=useState(0);
  const[tab,setTab]=useState<'Overview'|'Supply'|'Staff'|'Customers'|'Catalogue'|'Slots'|'Procurement'|'Cutting'|'Quality'|'Packing'|'Delivery'|'Marketing'|'Contracts'|'Support'|'Finance'|'Notifications'|'Security'>('Overview');
@@ -159,6 +159,11 @@ export default function SecurePortal({onHome}:{onHome:()=>void}){
   if(!session)return;
   await run(()=>request('/v1/invitations/'+id,session.accessToken,'DELETE'),'Invitation revoked.');
  }
+ async function saveStaffRoles(id:string){
+  if(!session)return;
+  const roles=roleDrafts[id]??staff.find(row=>row.id===id)?.roles??[];
+  await run(async()=>{await request('/v1/admin/staff/'+id+'/roles',session.accessToken,'PATCH',{roles});setRoleDrafts(current=>{const next={...current};delete next[id];return next;});},'Staff roles updated. New permissions apply on the next request.');
+ }
  async function createCustomer(e:React.FormEvent){
   e.preventDefault();if(!session)return;
   await run(async()=>{
@@ -212,7 +217,7 @@ export default function SecurePortal({onHome}:{onHome:()=>void}){
  {tab==='Staff'&&canAdmin&&<div className="fp-secure-split"><section className="fp-secure-card"><h3>Invite staff member</h3><p>Send a secure, single-use invitation. New members set their own password; the link expires after 48 hours.</p><form onSubmit={e=>void createStaff(e)}>
  <label>Email<input type="email" required maxLength={254} value={staffEmail} onChange={e=>setStaffEmail(e.target.value)}/></label>
  <label>Role<select value={staffRole} onChange={e=>setStaffRole(e.target.value)}>{[...(profile?.roles.includes('SUPERADMIN')?['ADMIN']:[]),...allowedRoles].map(r=><option key={r} value={r}>{r.replaceAll('_',' ')}</option>)}</select></label>
- <button disabled={busy}>Send invitation →</button></form><h3 style={{marginTop:24}}>Recent invitations</h3>{invitations.length===0?<p>No invitations yet.</p>:invitations.map(i=><div className="fp-secure-line" key={i.id}><div><strong>{i.email}</strong><small>{i.role.replaceAll('_',' ')} · {i.accepted_at?'Accepted':i.revoked_at?'Revoked':new Date(i.expires_at).getTime()<Date.now()?'Expired':'Pending'}</small></div>{!i.accepted_at&&!i.revoked_at&&new Date(i.expires_at).getTime()>Date.now()&&<button type="button" disabled={busy} onClick={()=>void revokeInvitation(i.id)}>Revoke</button>}</div>)}</section><section className="fp-secure-card"><h3>Registered staff</h3>{staff.map(s=><div className="fp-secure-line" key={s.id}><div><strong>{s.email}</strong><small>{s.roles.join(', ')}</small></div><span>{s.active?'Active':'Inactive'}</span></div>)}</section></div>}
+ <button disabled={busy}>Send invitation →</button></form><h3 style={{marginTop:24}}>Recent invitations</h3>{invitations.length===0?<p>No invitations yet.</p>:invitations.map(i=><div className="fp-secure-line" key={i.id}><div><strong>{i.email}</strong><small>{i.role.replaceAll('_',' ')} · {i.accepted_at?'Accepted':i.revoked_at?'Revoked':new Date(i.expires_at).getTime()<Date.now()?'Expired':'Pending'}</small></div>{!i.accepted_at&&!i.revoked_at&&new Date(i.expires_at).getTime()>Date.now()&&<button type="button" disabled={busy} onClick={()=>void revokeInvitation(i.id)}>Revoke</button>}</div>)}</section><section className="fp-secure-card"><h3>Registered staff</h3>{staff.map(s=>{const selected=roleDrafts[s.id]??s.roles;const protectedAccount=s.id===profile?.userId||s.roles.includes('SUPERADMIN')||(!profile?.roles.includes('SUPERADMIN')&&s.roles.includes('ADMIN'));return <div className="fp-secure-line fp-staff-role-row" key={s.id}><div><strong>{s.email}</strong><small>{s.active?'Active':'Inactive'} · Current: {s.roles.join(', ')}</small><label>Assigned roles<select multiple size={3} disabled={protectedAccount||!s.active} value={selected} onChange={e=>setRoleDrafts(current=>({...current,[s.id]:Array.from(e.currentTarget.selectedOptions).map(option=>option.value)}))}>{[...(profile?.roles.includes('SUPERADMIN')?['ADMIN']:[]),...allowedRoles,'CUSTOMER_ADMIN','CUSTOMER_BUYER','CUSTOMER_VIEWER'].map(role=><option key={role} value={role}>{role.replaceAll('_',' ')}</option>)}</select></label></div><button type="button" disabled={busy||protectedAccount||!s.active||selected.length===0||selected.join('|')===s.roles.join('|')} onClick={()=>void saveStaffRoles(s.id)}>Save roles</button></div>})}</section></div>}
  {tab==='Customers'&&canAdmin&&<div className="fp-secure-split"><section className="fp-secure-card"><h3>Onboard a customer kitchen</h3><form onSubmit={e=>void createCustomer(e)}>
  <label>Business name<input required value={orgName} onChange={e=>setOrgName(e.target.value)}/></label>
  <label>Primary email<input type="email" required value={contactEmail} onChange={e=>setContactEmail(e.target.value)}/></label>
