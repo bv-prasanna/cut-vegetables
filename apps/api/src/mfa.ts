@@ -29,8 +29,10 @@ export function encryptTotpSecret(secret:string,key:string|undefined):string{
 export function decryptTotpSecret(value:string,key:string|undefined):string{
  const [version,iv,tag,data]=value.split('.');
  if(version!=='v1'||!iv||!tag||!data)throw new Error('Invalid encrypted MFA secret');
- const decipher=createDecipheriv('aes-256-gcm',encryptionKey(key),Buffer.from(iv,'base64url'));
- decipher.setAuthTag(Buffer.from(tag,'base64url'));
+ const ivBytes=Buffer.from(iv,'base64url'),tagBytes=Buffer.from(tag,'base64url'),ciphertext=Buffer.from(data,'base64url');
+ if(ivBytes.length!==12||tagBytes.length!==16||ciphertext.length===0)throw new Error('Invalid encrypted MFA secret');
+ const decipher=createDecipheriv('aes-256-gcm',encryptionKey(key),ivBytes,{authTagLength:16});
+ decipher.setAuthTag(tagBytes);
  return Buffer.concat([decipher.update(Buffer.from(data,'base64url')),decipher.final()]).toString('utf8');
 }
 export function totpAt(secret:string,at:Date=new Date()):{code:string;counter:number}{
