@@ -2,6 +2,15 @@
  * Do not fall back to /dev endpoints or persist bearer tokens in AsyncStorage.
  */
 export type Session={accessToken:string;expiresInSeconds:number};
+export type MfaChallenge={mfaRequired:true;challengeToken:string;expiresInSeconds:number};
+export type LoginResponse=Session|MfaChallenge;
+export function isMfaChallenge(value:unknown):value is MfaChallenge{
+ if(!value||typeof value!=='object')return false;
+ const candidate=value as Record<string,unknown>;
+ return candidate.mfaRequired===true&&typeof candidate.challengeToken==='string'
+  &&candidate.challengeToken.length>=32&&candidate.challengeToken.length<=200
+  &&typeof candidate.expiresInSeconds==='number'&&candidate.expiresInSeconds>0&&candidate.expiresInSeconds<=300;
+}
 export type Identity={userId:string;organizationId:string;roles:string[]};
 export type CatalogueVariant={
  id:string;sku:string;vegetable:string;preparation:string;
