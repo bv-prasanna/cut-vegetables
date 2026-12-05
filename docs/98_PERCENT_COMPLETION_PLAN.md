@@ -179,19 +179,26 @@ A defensible 98% score must be calculated from an approved, versioned requiremen
 **Current honest status:** feature breadth is substantial, but a verified numeric percentage against all BRD v3 criteria has not yet been established. FreshPrep remains a private staging candidate, not a production-approved service.
 
 
-### Latest security work batch — session lifecycle and audit
+### Latest security work batch — PR #2 (not merged)
 
-PR #2 has expanded to include:
-- Stable session IDs and session inventory endpoints.
-- Individual session revocation, revoke-other-sessions and Super Admin organisation-wide session revocation.
-- Append-only security audit events with immutable trigger.
-- Privacy-safe hashing of IP/user-agent metadata.
-- Login outcome, throttling and session lifecycle audit events.
-- Unit and PostgreSQL integration tests.
+The security branch now includes:
+- Trusted-proxy-aware client IP resolution and PostgreSQL-backed 20/minute IP throttling.
+- Session inventory, individual revocation, revoke-others and Super Admin organisation-wide revocation.
+- Append-only security audit ledger with hashed IP/user-agent metadata, login/session/MFA/password events and Super Admin organisation-scoped search.
+- TOTP MFA with protected management routes, replay prevention, five-minute challenges, hashed one-time recovery codes and recovery-code regeneration.
+- Web and mobile MFA login challenge UX. Mobile access tokens remain memory-only.
+- Re-authenticated password change and other-session revocation.
+- Dual-key MFA encryption-key rotation command, audit event and operator runbook.
+- npm audit, Gitleaks and Semgrep security gates.
 
-This work is still pending CI and merge. It does not yet close MFA, recovery, invitations or refresh-token rotation.
+Latest full CI [run #457](https://github.com/bv-prasanna/cut-vegetables/actions/runs/47552524125) passed 7/7 jobs. The code remains on PR #2 and is not active on `main`.
 
+### Remaining security and production blockers
 
-### MFA milestone added on security branch
+- Verified-email password reset and invitation lifecycle need a configured transactional email provider and verified sender/domain.
+- Refresh-token rotation/reuse detection remains open; mobile uses short-lived memory-only access tokens pending an approved persistent-session design.
+- Audit retention, alerting and expanded role-change/privileged finance events remain open.
+- Independent penetration test, proxy/TLS/database network verification, backup/restore, monitoring, rollback and incident response evidence remain required.
+- Stage `MFA_ENFORCE_ROLES` only after all privileged accounts have enrolled and recovery policy is approved.
 
-TOTP enrollment, encrypted seed storage, one-time recovery codes, login challenges and web Security settings are now included in PR #2. MFA remains opt-in until the deployment explicitly sets `MFA_ENFORCE_ROLES` after existing privileged accounts have enrolled. Mobile MFA UX, recovery-code regeneration, key rotation and other account lifecycle features remain outstanding.
+The 98% score is still **not verified**: it must be calculated from the approved BRD/SRS v3 requirement-to-evidence matrix, not inferred from passing CI or test coverage.
