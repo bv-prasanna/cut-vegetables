@@ -20,13 +20,13 @@
 | Priority | Work package | Required acceptance evidence | Dependency |
 |---|---|---|---|
 | P0 | Update and reconcile security/requirements docs | Current main SHA, CI run, known gaps and release decision | Complete in this documentation batch |
-| P1 | Security CI gates | Dependency audit with lockfile; secret scanning; TypeScript/static checks; SARIF or actionable reports; no silent critical/high vulnerabilities | Inspect lockfile and workflow |
-| P1 | Shared abuse controls | Login IP throttle and trusted-proxy resolution added on branch; extend same shared control to recovery/invite/MFA endpoints | Deployment proxy topology |
-| P1 | Password change/reset | Single-use hashed tokens, expiry, generic request response, atomic consume, session revocation, audit event, integration tests | Email provider for delivery |
+| P1 | Security CI gates | npm audit for root/mobile, Gitleaks history scan and Semgrep TypeScript scan; full 7-job UAT gate | Implemented and passed in run #457; deterministic lockfiles still open |
+| P1 | Shared abuse controls | PostgreSQL email/org lockout plus trusted-proxy-aware 20/minute client-IP throttle; apply to future recovery/invitation routes | Login protection implemented; verify deployed proxy topology |
+| P1 | Password change/reset | Re-authenticated password change, session revocation and audit; verified-email reset with single-use hashed token and atomic consume | Password change implemented; reset waits for email provider |
 | P1 | Invitations | Organisation/role scope, inviter permission, one-time hashed token, expiry, pending membership lifecycle, audit event, duplicate/concurrency tests | Email provider and approved invitation policy |
-| P1 | MFA | TOTP enrollment/confirmation, encrypted secret storage, replay prevention, step-up for privileged roles, hashed recovery codes, audited reset | Secret encryption key management and recovery policy |
-| P1 | Refresh/session lifecycle | Rotating opaque refresh token, hash at rest, family/reuse detection, session inventory, logout/revoke-all, password-reset invalidation | Schema and mobile secure storage |
-| P1 | Security audit trail | Append-only security events, actor/org/session/request IDs, retention, export permission and redaction tests | Audit policy |
+| P1 | MFA | TOTP enrollment/login challenge, encrypted seeds, replay prevention, web/mobile challenge UX, hashed recovery codes and regeneration, dual-key encryption rotation | Implemented on PR #2; stage role enforcement after enrolment |
+| P1 | Refresh/session lifecycle | Session inventory, individual/revoke-others/org-wide revocation, logout; refresh-token rotation/reuse detection remains required if persistent sessions are adopted | Session controls implemented; refresh tokens open |
+| P1 | Security audit trail | Append-only event ledger, hashed IP/UA, Super Admin organisation-scoped filtered/keyset-paginated search, privacy tests | Core ledger/search implemented; retention/alerting and broader business events open |
 | P1 | Authorization assurance | Cross-tenant tests across every resource; privilege escalation tests; role matrix coverage | Full route inventory |
 | P0 | Production assurance | TLS/network checks, secret rotation, backup/restore drill, monitoring, incident runbook and independent penetration test | Deployment access and operator sign-off |
 
@@ -51,37 +51,26 @@
 
 ## Current implementation status
 
-This document defines the next work packages; it does not claim these features are implemented. The first code batch now adds client-IP resolution, atomic PostgreSQL IP login throttling, trusted-proxy spoofing tests, a PostgreSQL limit/expiry integration test, and CI dependency/secret/static-analysis gates. These changes remain pending PR CI and review. Account lifecycle features follow only with a secure token delivery and key-management configuration.
+Security implementation is on PR #2, branch `security/account-lifecycle-hardening`; it is not merged into main. The latest full UAT quality gate at commit `59228183278aa6c61f73058414a965607149f1d2` passed all seven jobs (API/Web, PostgreSQL, Expo, Chromium, npm audit, Gitleaks and Semgrep). A subsequent documentation-only commit adds the MFA rotation runbook.
+
+### Implemented on PR #2
+
+- Trusted-proxy-aware client IP resolution and atomic PostgreSQL IP throttling.
+- Session inventory, per-session revoke, revoke-others and Super Admin organisation-wide revoke.
+- Append-only security audit table, login/session/MFA/password events and organisation-scoped Super Admin search with bounded filters/keyset pagination.
+- TOTP MFA, protected MFA management routes, short-lived login challenges, replay prevention, hashed one-time recovery codes and recovery-code regeneration.
+- Web and mobile MFA login challenge UX.
+- Re-authenticated password change with other-session revocation.
+- Dual-key MFA seed decryption and atomic `mfa:key-rotate` command with audit event and operator runbook.
+- npm audit, Gitleaks and Semgrep quality gates.
+
+### Still required
+
+- Verified-email password reset and invitations. These require a configured transactional email provider and verified sender/domain; no token-only or plaintext temporary-password workaround.
+- Refresh-token rotation/reuse detection if the product requires persistent mobile sessions.
+- Audit retention, alerting, role-change and privileged finance event coverage.
+- Deterministic committed dependency lockfiles and dependency-update policy.
+- Independent penetration test, production proxy verification, TLS/database network controls, backup/restore, monitoring, rollback and incident response evidence.
+- Final role policy approval and staged `MFA_ENFORCE_ROLES` activation after all existing privileged users enrol.
 
 
-## Progress update — session lifecycle and audit
-
-Implemented on the security PR (pending CI/merge):
-- Stable session identifier and creation metadata migration.
-- Per-user/per-organisation session listing and single-session revocation.
-- Revoke-other-sessions endpoint and Super Admin organisation-wide session revocation.
-- Append-only security audit table with mutation-blocking trigger.
-- Privacy-safe audit writer hashes source IP and user-agent values and excludes raw credentials/tokens.
-- Login success/failure/throttling and session lifecycle events recorded.
-- Unit and PostgreSQL integration tests added.
-
-Still required: MFA/TOTP and backup codes, password recovery/change, invitation lifecycle, refresh-token rotation/reuse detection, richer audit coverage/retention/alerting, independent penetration test, and production infrastructure evidence.
-
-
-## MFA implementation progress (security branch; pending CI/merge)
-
-Implemented:
-- TOTP enrollment, encrypted secret storage and authenticator provisioning URI.
-- TOTP verification on login through short-lived single-use challenges.
-- Five-attempt challenge lockout and replay prevention.
-- One-time hashed recovery codes.
-- Password re-authentication for enrollment and disable.
-- Optional role enforcement through `MFA_ENFORCE_ROLES`, intended for staged rollout after privileged users have enrolled.
-- Web login challenge handling and account Security workspace.
-
-Still required:
-- Recovery-code regeneration and MFA recovery/administrator-assisted reset policy.
-- Secure encryption-key rotation and emergency recovery runbook.
-- Decide and approve mandatory roles, then enable the enforcement setting after enrolment.
-- Mobile login challenge UX and secure token storage review.
-- Independent review of the MFA implementation.
