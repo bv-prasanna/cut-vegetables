@@ -10,6 +10,7 @@ import SupportAdmin from './SupportAdmin';
 import FinanceAdmin from './FinanceAdmin';
 import OfferAdmin from './OfferAdmin';
 import NotificationCenter from './NotificationCenter';
+import SecuritySettings from './SecuritySettings';
 import {apiRequest,FriendlyApiError} from './api-errors';
 type Session={accessToken:string;tokenType:string;expiresInSeconds:number};
 type Profile={userId:string;organizationId:string;roles:string[]};
@@ -34,6 +35,7 @@ export default function SecurePortal({onHome}:{onHome:()=>void}){
  const[staffEmail,setStaffEmail]=useState(''),[staffPassword,setStaffPassword]=useState(''),[staffRole,setStaffRole]=useState('OPERATOR');
  const[orgName,setOrgName]=useState(''),[contactEmail,setContactEmail]=useState(''),[contactPassword,setContactPassword]=useState(''),[kitchenName,setKitchenName]=useState(''),[address,setAddress]=useState(''),[zoneCode,setZoneCode]=useState('BENGALURU_DEMO');
  const[message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[showPassword,setShowPassword]=useState(false);
+ const[mfaChallenge,setMfaChallenge]=useState(''),[mfaCode,setMfaCode]=useState('');
  const canAdmin=profile?.roles.some(r=>r==='SUPERADMIN'||r==='ADMIN')??false;
  const canSales=profile?.roles.includes('SALES')??false;
  const canCustomer=profile?.roles.some(r=>['CUSTOMER_ADMIN','CUSTOMER_BUYER','CUSTOMER_VIEWER'].includes(r))??false;
@@ -45,23 +47,35 @@ export default function SecurePortal({onHome}:{onHome:()=>void}){
  const canMarketing=profile?.roles.some(r=>['SUPERADMIN','ADMIN','MARKETING'].includes(r))??false;
  const canSupport=profile?.roles.some(r=>['SUPERADMIN','ADMIN','SALES'].includes(r))??false;
  const canFinance=profile?.roles.some(r=>r==='SUPERADMIN'||r==='FINANCE')??false;
+ async function establishSession(result:Session){
+  const me=await request<Profile>('/v1/me',result.accessToken);
+  setSession(result);setProfile(me);setPassword('');setMfaChallenge('');setMfaCode('');
+  const preferred=me.roles.some(r=>['CUSTOMER_ADMIN','CUSTOMER_BUYER','CUSTOMER_VIEWER'].includes(r))?'Supply':
+   me.roles.includes('PROCUREMENT')||me.roles.includes('STORE')?'Procurement':
+   me.roles.includes('QC')?'Quality':me.roles.includes('OPERATOR')||me.roles.includes('PRODUCTION_SUPERVISOR')?'Cutting':
+   me.roles.includes('PACKER')?'Packing':me.roles.includes('DRIVER')||me.roles.includes('DISPATCH')?'Delivery':me.roles.includes('MARKETING')?'Marketing':me.roles.includes('FINANCE')?'Finance':me.roles.includes('SALES')?'Contracts':'Overview';
+  setTab(preferred);
+  setMessage('Signed in. JWT expires after '+Math.round(result.expiresInSeconds/60)+' minutes.');
+  if(me.roles.includes('SUPERADMIN')||me.roles.includes('ADMIN')){
+   try{await reloadAdmin(result.accessToken);}
+   catch{setError('Signed in successfully, but dashboard data could not be loaded. Refresh the workspace to retry.');}
+  }
+ }
  async function login(e:React.FormEvent){
   e.preventDefault();setBusy(true);setError('');
   try{
-   const result=await request<Session>('/auth/login',undefined,'POST',{email:email.trim(),password,organizationId:organizationId.trim()});
-   const me=await request<Profile>('/v1/me',result.accessToken);
-   setSession(result);setProfile(me);setPassword('');
-   const preferred=me.roles.some(r=>['CUSTOMER_ADMIN','CUSTOMER_BUYER','CUSTOMER_VIEWER'].includes(r))?'Supply':
-    me.roles.includes('PROCUREMENT')||me.roles.includes('STORE')?'Procurement':
-    me.roles.includes('QC')?'Quality':me.roles.includes('OPERATOR')||me.roles.includes('PRODUCTION_SUPERVISOR')?'Cutting':
-    me.roles.includes('PACKER')?'Packing':me.roles.includes('DRIVER')||me.roles.includes('DISPATCH')?'Delivery':me.roles.includes('MARKETING')?'Marketing':me.roles.includes('FINANCE')?'Finance':me.roles.includes('SALES')?'Contracts':'Overview';
-   setTab(preferred);
-   setMessage('Signed in. JWT expires after '+Math.round(result.expiresInSeconds/60)+' minutes.');
-   if(me.roles.includes('SUPERADMIN')||me.roles.includes('ADMIN')){
-    try{await reloadAdmin(result.accessToken);}
-    catch{setError('Signed in successfully, but dashboard data could not be loaded. Refresh the workspace to retry.');}
-   }
+   const result=await request<Session&{mfaRequired?:boolean;challengeToken?:string}>('/auth/login',undefined,'POST',{email:email.trim(),password,organizationId:organizationId.trim()});
+   if(result.mfaRequired&&result.challengeToken){setMfaChallenge(result.challengeToken);setPassword('');setMessage('Enter your authenticator code or an unused recovery code.');return;}
+   await establishSession(result);
   }catch(e){setError(e instanceof Error?e.message:'Unable to sign in');setSession(null);setProfile(null);}
+  finally{setBusy(false);}
+ }
+ async function verifyMfa(e:React.FormEvent){
+  e.preventDefault();if(!mfaChallenge)return;setBusy(true);setError('');
+  try{
+   const result=await request<Session>('/auth/mfa/verify',undefined,'POST',{challengeToken:mfaChallenge,code:mfaCode.trim()});
+   await establishSession(result);
+  }catch(e){setError(e instanceof Error?e.message:'MFA verification failed');}
   finally{setBusy(false);}
  }
  async function logout(){
@@ -145,21 +159,22 @@ export default function SecurePortal({onHome}:{onHome:()=>void}){
   },'Customer organisation and first kitchen created.');
  }
  const hasWorkspaces=canCustomer||canAdmin||canSales||canProcure||canCut||canQC||canPack||canDeliver||canMarketing||canFinance;
- const availableTabs=[...(canCustomer?['Supply']:[]),...(canAdmin?['Overview','Staff','Customers','Catalogue','Slots']:!hasWorkspaces?['Overview']:[]),...(canAdmin||canSales?['Contracts']:[]),...(canSupport?['Support']:[]),...(canFinance?['Finance']:[]),...(canProcure?['Procurement']:[]),...(canCut?['Cutting']:[]),...(canQC?['Quality']:[]),...(canPack?['Packing']:[]),...(canDeliver?['Delivery']:[]),...(canMarketing?['Marketing']:[]),'Notifications'] as (typeof tab)[];
+ const availableTabs=[...(session?['Security' as const]:[]),...(canCustomer?['Supply']:[]),...(canAdmin?['Overview','Staff','Customers','Catalogue','Slots']:!hasWorkspaces?['Overview']:[]),...(canAdmin||canSales?['Contracts']:[]),...(canSupport?['Support']:[]),...(canFinance?['Finance']:[]),...(canProcure?['Procurement']:[]),...(canCut?['Cutting']:[]),...(canQC?['Quality']:[]),...(canPack?['Packing']:[]),...(canDeliver?['Delivery']:[]),...(canMarketing?['Marketing']:[]),'Notifications'] as (typeof tab)[];
  return <div className="fp-secure">
  <header className="fp-secure-header"><button type="button" onClick={onHome} className="fp-secure-brand" aria-label="FreshPrep home">❧ FreshPrep <small>Veggies</small></button><div><span>SECURE BUSINESS PORTAL</span>{session&&<span className="fp-secure-account">{email}</span>}</div></header>
  {!session?<div className="fp-login-layout"><div className="fp-login-story"><span>FRESHPREP OPERATIONS</span><h1>One platform.<br/>Every kitchen.<br/>Every role.</h1><p>Sign in to manage staff, customer kitchens and operational workboards.</p><div>Signed JWTs · Database-verified permissions · Organisation-scoped access</div></div>
- <form className="fp-login-form" onSubmit={e=>void login(e)}><h2>Welcome back</h2><p>Use the account created through the Super Admin bootstrap or the Admin portal.</p>
+ {!mfaChallenge?<form className="fp-login-form" onSubmit={e=>void login(e)}><h2>Welcome back</h2><p>Use the account created through the Super Admin bootstrap or the Admin portal.</p>
  <label>Email address<input type="email" required value={email} onChange={e=>setEmail(e.target.value)} autoComplete="username"/></label>
  <label>Password<div className="fp-password-field"><input aria-label="Password" type={showPassword?'text':'password'} required value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password"/><button type="button" aria-label={showPassword?'Hide password':'Show password'} aria-pressed={showPassword} onClick={()=>setShowPassword(v=>!v)}>{showPassword?'Hide':'Show'}</button></div></label>
  <label>Organisation ID <span className="fp-label-hint">provided by your administrator</span><input type="text" required pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" title="Enter the 36-character organisation UUID supplied by your administrator" value={organizationId} onChange={e=>setOrganizationId(e.target.value.trim())} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autoCapitalize="off" autoCorrect="off" spellCheck={false}/></label>
  {error&&<p role="alert" className="fp-error">{error}</p>}
  <button type="submit" disabled={busy}>{busy?'Signing in…':'Sign in securely →'}</button>
- <small>Need access or forgot your password? Contact your organisation administrator. Public registration and self-service password recovery are not yet available.</small></form></div>:
+ <small>Need access or forgot your password? Contact your organisation administrator. Public registration and self-service password recovery are not yet available.</small></form>:<form className="fp-login-form" onSubmit={e=>void verifyMfa(e)}><h2>Verify your identity</h2><p>Your password was accepted. Complete the second factor to finish signing in.</p><label>Authenticator or recovery code<input autoFocus value={mfaCode} onChange={e=>setMfaCode(e.target.value.replace(/[^a-zA-Z0-9]/g,'').slice(0,32))} autoComplete="one-time-code" required maxLength={32}/></label>{error&&<p role="alert" className="fp-error">{error}</p>}<button type="submit" disabled={busy}>{busy?'Verifying…':'Verify and sign in →'}</button><button type="button" disabled={busy} onClick={()=>{setMfaChallenge('');setMfaCode('');setError('');}}>Back to sign in</button></form></div>:
  <div className="fp-secure-workspace">
  <div className="fp-secure-intro"><div><span>FRESHPREP  /  TEAM WORKSPACE  /  {profile?.organizationId.slice(0,8)}</span><h1>{tab==='Supply'?'Your kitchen, always prepared':tab==='Overview'?'Business overview':tab==='Procurement'?'Procurement & inventory':tab==='Cutting'?'Production planning':tab==='Quality'?'Quality assurance':tab==='Packing'?'Packing operations':tab==='Delivery'?'Delivery control':tab==='Marketing'?'Marketing & announcements':tab==='Contracts'?'Buyer contracts & price books':tab==='Support'?'Complaints, shortages & returns':tab==='Finance'?'Finance & collections':tab==='Notifications'?'Notification inbox':tab==='Staff'?'Team management':tab==='Customers'?'Customer network':tab==='Catalogue'?'Product catalogue':'Delivery configuration'}</h1><p>Your authorised workspace · {profile?.roles.join(' · ')}</p></div><div className="fp-secure-intro-actions"><span className="fp-secure-session-note">Protected session · signed-in organisation</span><button type="button" onClick={()=>void logout()}>Sign out</button></div></div>
  {error&&<p role="alert" className="fp-error">{error}</p>}{message&&<p role="status" className="fp-notice">{message}</p>}
- <div className="fp-secure-layout"><nav className="fp-secure-tabs" aria-label="Workspace navigation"><p className="fp-secure-nav-caption">WORKSPACES</p>{availableTabs.map(t=><button type="button" key={t} aria-current={tab===t?'page':undefined} className={tab===t?'active':''} onClick={()=>void openTab(t)}><span className="fp-secure-nav-icon" aria-hidden="true">{({Overview:'▦',Supply:'▤',Staff:'♧',Customers:'▣',Catalogue:'◈',Slots:'◷',Procurement:'▧',Cutting:'▥',Quality:'◆',Packing:'▨',Delivery:'↗',Marketing:'✦',Contracts:'◫',Support:'♡',Finance:'₹',Notifications:'♢'} as Record<string,string>)[t]}</span>{t}</button>)}<div className="fp-secure-nav-footer"><strong>FreshPrep operations</strong><span>Roles are verified with every request.</span></div></nav><main className="fp-secure-main" id="workspace-content">
+ <div className="fp-secure-layout"><nav className="fp-secure-tabs" aria-label="Workspace navigation"><p className="fp-secure-nav-caption">WORKSPACES</p>{availableTabs.map(t=><button type="button" key={t} aria-current={tab===t?'page':undefined} className={tab===t?'active':''} onClick={()=>void openTab(t)}><span className="fp-secure-nav-icon" aria-hidden="true">{({Overview:'▦',Supply:'▤',Staff:'♧',Customers:'▣',Catalogue:'◈',Slots:'◷',Procurement:'▧',Cutting:'▥',Quality:'◆',Packing:'▨',Delivery:'↗',Marketing:'✦',Contracts:'◫',Support:'♡',Finance:'₹',Notifications:'♢',Security:'⛨'} as Record<string,string>)[t]}</span>{t}</button>)}<div className="fp-secure-nav-footer"><strong>FreshPrep operations</strong><span>Roles are verified with every request.</span></div></nav><main className="fp-secure-main" id="workspace-content">
+ {tab==='Security'&&session&&profile&&<SecuritySettings base={BASE} token={session.accessToken} isSuperAdmin={profile.roles.includes('SUPERADMIN')} onSessionExpired={()=>void logout()}/>}
  {tab==='Contracts'&&session&&<ContractAdmin base={BASE} token={session.accessToken} canManage={canAdmin} onSessionExpired={()=>void logout()}/>}
  {tab==='Support'&&session&&<SupportAdmin base={BASE} token={session.accessToken} canResolve={canAdmin} onSessionExpired={()=>void logout()}/>}
  {tab==='Finance'&&session&&<FinanceAdmin base={BASE} token={session.accessToken} onSessionExpired={()=>void logout()}/>}
