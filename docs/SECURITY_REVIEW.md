@@ -170,3 +170,8 @@ Password reset request/completion, invitation acceptance and staff invitation/re
 ### Team Management role editor verification
 
 Team Management now supports editing assigned staff roles through the organisation-scoped role API. The UI disables self-role changes and protected Super Admin accounts; the API enforces the same controls and writes the audit event in the role transaction. Full UAT quality gate #477 passed 7/7 on commit 4d844bfeed383e526d572d403a25455501c7ab52.
+
+
+### Privileged finance audit coverage
+
+Migration `0028_security_audit_finance.sql` adds immutable security audit event types for provisional invoice creation, payment receipt recording, credit-note drafting/approval, refund requests and refund status transitions. Finance and refund mutation handlers insert the audit event in the same PostgreSQL transaction as the business mutation. Audit details include resource IDs, amount/method/status metadata but exclude raw payment references. PostgreSQL integration tests assert all six event categories. UAT quality gate #479 passed 7/7 on commit d0d1dcc300b4ce7d8c8638c5e2291fd376526bb8.

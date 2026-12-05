@@ -226,3 +226,8 @@ Password reset and invitation web flows plus staff invitation/revocation UI are 
 ### Team Management role editor
 
 Invitation create/list/revoke and staff role editing are implemented with tenant scope, role grant restrictions and transactional audit. UAT quality gate #477 passed 7/7. Remaining permission/IDOR criteria and privileged finance audit coverage still need closure; overall 98% is not established.
+
+
+### Privileged finance audit controls
+
+Added transactional security audit events for invoice creation, payment receipt, credit-note drafting/approval and refund request/status changes; migration 0028 and PostgreSQL assertions cover the six event types. UAT quality gate #479 passed 7/7. GST, payment settlement/reconciliation and finance policy approvals remain partial; 98% is not established.

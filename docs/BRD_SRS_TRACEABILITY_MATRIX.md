@@ -92,3 +92,8 @@ The reset/accept pages and staff invitation/revocation UI are implemented. UAT q
 ### Latest Team Management role-editor evidence
 
 The Team Management screen now supports invitation creation, listing, revocation and staff role editing. Role edits are organisation-scoped, audited transactionally and guarded against self-role changes and protected Super Admin accounts. UAT quality gate #477 passed 7/7 on commit 4d844bfeed383e526d572d403a25455501c7ab52. The permission group remains partial until the complete action/resource IDOR matrix and business separation-of-duties sign-off are completed.
+
+
+### Privileged finance audit evidence
+
+Migration `0028_security_audit_finance.sql` and finance/refund route updates add transactional audit events for invoice preparation, payment receipts, credit-note drafting/approval, refund requests and refund status changes. The PostgreSQL integration test verifies all six event categories; UAT quality gate #479 passed 7/7 on commit d0d1dcc300b4ce7d8c8638c5e2291fd376526bb8. BRD-17 remains partial pending GST policy, bank/gateway reconciliation, finance approvals and complete manual accounting UAT.

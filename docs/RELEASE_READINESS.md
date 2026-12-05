@@ -85,3 +85,8 @@ The reset/accept pages and Team Management invitation/revocation UI are implemen
 ### Team Management role editor verification
 
 Staff invitations, pending-invitation revocation and role editing are implemented. Full UAT quality gate #477 passed 7/7. Real Resend delivery, policy sign-off and infrastructure/penetration-test evidence remain required before production approval.
+
+
+### Privileged finance audit follow-up
+
+Invoice preparation, receipt recording, credit-note draft/approval and refund request/status changes now emit append-only security audit events within the same database transaction. Migration `0028_security_audit_finance.sql` is required. UAT quality gate #479 passed 7/7. GST policy approval, real gateway/bank integration, reconciliation and independent finance-control review remain open.

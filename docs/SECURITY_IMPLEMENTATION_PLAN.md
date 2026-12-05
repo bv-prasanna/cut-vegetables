@@ -102,3 +102,8 @@ The secure portal now includes Forgot password, token-based reset completion, in
 ### Team Management role editor verification
 
 Staff invitation creation/list/revocation and role editing are now available in Team Management. Role edits are organisation-scoped and audited transactionally; self and protected Super Admin accounts are disabled in UI, with server-side enforcement. UAT quality gate #477 passed 7/7 on commit 4d844bfeed383e526d572d403a25455501c7ab52.
+
+
+### Privileged finance mutation audit
+
+Added migration `0028_security_audit_finance.sql` and transactional security audit events for provisional invoices, payment receipts, credit-note draft/approval and refund request/status transitions. Audit metadata excludes raw payment references. The PostgreSQL finance lifecycle test asserts all six event types. Full UAT quality gate #479 passed 7/7 on commit d0d1dcc300b4ce7d8c8638c5e2291fd376526bb8.
