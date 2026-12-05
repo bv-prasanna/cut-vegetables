@@ -257,6 +257,34 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
   return c.json({enabled:false});
  });
 
+ app.post('/v1/mfa/recovery-codes/regenerate',async c=>{
+  const parsed=z.object({password:z.string().min(1).max(1024),code:z.string().min(6).max(32)}).safeParse(await c.req.json().catch(()=>null));
+  if(!parsed.success)return c.json(reject('Password and authenticator or recovery code are required'),400);
+  const client=await pool.connect();
+  try{
+   await client.query('BEGIN');
+   const user=await client.query<{password_hash:string}>('SELECT password_hash FROM users WHERE id=$1 AND active=true FOR UPDATE',[c.get('userId')]);
+   if(!user.rowCount||!passwordMatches(parsed.data.password,user.rows[0].password_hash)){
+    await client.query('ROLLBACK');return c.json(reject('Re-authentication failed'),401);
+   }
+   const mfa=await client.query<{encrypted_secret:string;last_totp_counter:string;backup_code_hashes:string[]}>(
+    'SELECT encrypted_secret,last_totp_counter,backup_code_hashes FROM user_mfa WHERE user_id=$1 AND organization_id=$2 AND enabled=true FOR UPDATE',
+    [c.get('userId'),c.get('organizationId')]);
+   if(!mfa.rowCount){await client.query('ROLLBACK');return c.json(reject('MFA is not enabled'),409);}
+   const totpSecret=decryptTotpSecret(mfa.rows[0].encrypted_secret,process.env.MFA_ENCRYPTION_KEY);
+   const acceptedCounter=verifyTotp(totpSecret,parsed.data.code,clock(),Number(mfa.rows[0].last_totp_counter));
+   const remainingCodes=acceptedCounter===null?consumeBackupCode(parsed.data.code,mfa.rows[0].backup_code_hashes):null;
+   if(acceptedCounter===null&&remainingCodes===null){
+    await client.query('ROLLBACK');return c.json(reject('Invalid authenticator or recovery code'),401);
+   }
+   const backup=generateBackupCodes();
+   await client.query('UPDATE user_mfa SET backup_code_hashes=$3,last_totp_counter=CASE WHEN $4::bigint IS NULL THEN last_totp_counter ELSE $4 END,updated_at=$5 WHERE user_id=$1 AND organization_id=$2',
+    [c.get('userId'),c.get('organizationId'),backup.hashes,acceptedCounter,clock()]);
+   await client.query('COMMIT');
+   await writeSecurityAudit(pool,{organizationId:c.get('organizationId'),actorUserId:c.get('userId'),targetUserId:c.get('userId'),eventType:'MFA_RECOVERY_CODES_REGENERATED',outcome:'SUCCESS',requestId:c.get('requestId')});
+   return c.json({backupCodes:backup.codes,remainingBackupCodes:backup.codes.length});
+  }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}finally{client.release();}
+ });
  app.post('/v1/logout',async c=>{
   const verified=await verifyJwt(readBearer(c.req.header('authorization'))??'',secret,clock());
   if(!verified)return c.json(reject('Unauthorized'),401);
