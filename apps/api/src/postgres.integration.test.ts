@@ -83,6 +83,11 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   expect((await request('/v1/me','GET',undefined,thirdToken)).status).toBe(401);
  });
  it('enrols TOTP MFA, verifies login challenges, consumes recovery codes and disables MFA safely',async()=>{
+  const originalRequiredRoles=process.env.MFA_ENFORCE_ROLES;
+  process.env.MFA_ENFORCE_ROLES='SUPERADMIN';
+  const blockedUntilEnrolled=await request('/auth/login','POST',{email:adminEmail,password:adminPassword,organizationId:producerOrg},'');
+  expect(blockedUntilEnrolled.status).toBe(403);
+  if(originalRequiredRoles===undefined)delete process.env.MFA_ENFORCE_ROLES;else process.env.MFA_ENFORCE_ROLES=originalRequiredRoles;
   const status=await request('/v1/mfa/status');
   expect(status.status).toBe(200);
   expect(await status.json()).toMatchObject({enabled:false,remainingBackupCodes:0});
@@ -105,6 +110,12 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   const verifiedToken=(await verified.json() as Login).accessToken;
   expect((await request('/v1/me','GET',undefined,verifiedToken)).status).toBe(200);
   expect((await request('/auth/mfa/verify','POST',{challengeToken:challenge.challengeToken,code:totpAt(setup.secret,new Date()).code},'')).status).toBe(401);
+  const lockedLogin=await request('/auth/login','POST',{email:adminEmail,password:adminPassword,organizationId:producerOrg},'');
+  const lockedChallenge=(await lockedLogin.json() as {challengeToken:string}).challengeToken;
+  for(let attempt=0;attempt<5;attempt++){
+   expect((await request('/auth/mfa/verify','POST',{challengeToken:lockedChallenge,code:'invalid-code'},'')).status).toBe(401);
+  }
+  expect((await request('/auth/mfa/verify','POST',{challengeToken:lockedChallenge,code:'invalid-code'},'')).status).toBe(401);
   const backupLogin=await request('/auth/login','POST',{email:adminEmail,password:adminPassword,organizationId:producerOrg},'');
   const backupChallenge=(await backupLogin.json() as {challengeToken:string}).challengeToken;
   const backupVerified=await request('/auth/mfa/verify','POST',{challengeToken:backupChallenge,code:backup.backupCodes[0]},'');
