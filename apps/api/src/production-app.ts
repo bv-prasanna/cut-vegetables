@@ -93,7 +93,7 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
    await writeSecurityAudit(pool,{organizationId,actorUserId:null,targetUserId:user?.id??null,eventType:'LOGIN_FAILED',outcome:'FAILURE',sourceIp:clientAddress,userAgent:c.req.header('user-agent'),requestId:c.get('requestId'),details:{reason:'INVALID_CREDENTIALS'}});
    return c.json(reject('Invalid credentials'),401);
   }
-  const membership=await pool.query('SELECT 1 FROM memberships WHERE user_id=$1 AND organization_id=$2 LIMIT 1',[user.id,organizationId]);
+  const membership=await pool.query<{role:string}>('SELECT role FROM memberships WHERE user_id=$1 AND organization_id=$2',[user.id,organizationId]);
   if(!membership.rowCount){
    await loginFailed(pool,scope,clock());
    await writeSecurityAudit(pool,{organizationId,actorUserId:user.id,targetUserId:user.id,eventType:'LOGIN_FAILED',outcome:'FAILURE',sourceIp:clientAddress,userAgent:c.req.header('user-agent'),requestId:c.get('requestId'),details:{reason:'MEMBERSHIP_MISMATCH'}});
@@ -102,6 +102,11 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
   const mfaState=await pool.query<{enabled:boolean}>(
    'SELECT enabled FROM user_mfa WHERE user_id=$1 AND organization_id=$2',[user.id,organizationId]
   );
+  const requiredMfaRoles=new Set((process.env.MFA_ENFORCE_ROLES||'').split(',').map(value=>value.trim()).filter(Boolean));
+  if(requiredMfaRoles.size&&!mfaState.rows[0]?.enabled&&membership.rows.some(row=>requiredMfaRoles.has(row.role))){
+   await writeSecurityAudit(pool,{organizationId,actorUserId:user.id,targetUserId:user.id,eventType:'LOGIN_FAILED',outcome:'BLOCKED',sourceIp:clientAddress,userAgent:c.req.header('user-agent'),requestId:c.get('requestId'),details:{reason:'MFA_ENROLLMENT_REQUIRED'}});
+   return c.json(reject('MFA enrollment is required for this account. Contact your organisation administrator to complete staged MFA setup.'),403);
+  }
   if(mfaState.rows[0]?.enabled){
    const challengeToken=newSessionToken();
    await pool.query('INSERT INTO auth_mfa_challenges(challenge_hash,user_id,organization_id,expires_at) VALUES($1,$2,$3,$4)',
@@ -121,7 +126,7 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
   const parsed=z.object({challengeToken:z.string().min(32).max(200),code:z.string().min(6).max(32)}).safeParse(await c.req.json().catch(()=>null));
   if(!parsed.success)return c.json(reject('Invalid MFA verification request'),400);
   const client=await pool.connect();
-  let userId='',organizationId='',sessionId='';
+  let userId='',organizationId='';
   try{
    await client.query('BEGIN');
    const challenge=await client.query<{user_id:string;organization_id:string;failed_attempts:number}>(
@@ -154,7 +159,9 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
     await client.query('UPDATE user_mfa SET backup_code_hashes=$3,updated_at=$4 WHERE user_id=$1 AND organization_id=$2',[userId,organizationId,remainingCodes,clock()]);
    }
    await client.query('UPDATE auth_mfa_challenges SET consumed_at=$2 WHERE challenge_hash=$1',[digestToken(parsed.data.challengeToken),clock()]);
-   const user=await client.query<{email:string}>('SELECT email FROM users WHERE id=$1',[userId]);
+   const user=await client.query<{email:string}>('SELECT email FROM users WHERE id=$1 AND active=true',[userId]);
+   const membership=await client.query('SELECT 1 FROM memberships WHERE user_id=$1 AND organization_id=$2',[userId,organizationId]);
+   if(!user.rowCount||!membership.rowCount){await client.query('ROLLBACK');return c.json(reject('MFA challenge is invalid or expired'),401);}
    await client.query('COMMIT');
    await loginSucceeded(pool,loginScope(user.rows[0].email,organizationId));
    const issued=await issueJwt(secret,userId,organizationId,clock());
@@ -205,6 +212,9 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
   const backup=generateBackupCodes();
   await pool.query(`UPDATE user_mfa SET enabled=true,backup_code_hashes=$3,last_totp_counter=$4,pending_expires_at=NULL,updated_at=$5
    WHERE user_id=$1 AND organization_id=$2`,[c.get('userId'),c.get('organizationId'),backup.hashes,counter,clock()]);
+  await pool.query(`UPDATE auth_sessions SET revoked_at=$3
+   WHERE user_id=$1 AND organization_id=$2 AND session_id<>$4 AND revoked_at IS NULL`,
+   [c.get('userId'),c.get('organizationId'),clock(),c.get('sessionId')]);
   await writeSecurityAudit(pool,{organizationId:c.get('organizationId'),actorUserId:c.get('userId'),targetUserId:c.get('userId'),eventType:'MFA_ENABLED',outcome:'SUCCESS',requestId:c.get('requestId')});
   return c.json({enabled:true,backupCodes:backup.codes});
  });
@@ -222,6 +232,9 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
    ||consumeBackupCode(parsed.data.code,mfa.rows[0].backup_code_hashes)!==null;
   if(!valid)return c.json(reject('Invalid authenticator or recovery code'),401);
   await pool.query('DELETE FROM user_mfa WHERE user_id=$1 AND organization_id=$2',[c.get('userId'),c.get('organizationId')]);
+  await pool.query(`UPDATE auth_sessions SET revoked_at=$3
+   WHERE user_id=$1 AND organization_id=$2 AND session_id<>$4 AND revoked_at IS NULL`,
+   [c.get('userId'),c.get('organizationId'),clock(),c.get('sessionId')]);
   await writeSecurityAudit(pool,{organizationId:c.get('organizationId'),actorUserId:c.get('userId'),targetUserId:c.get('userId'),eventType:'MFA_DISABLED',outcome:'SUCCESS',requestId:c.get('requestId')});
   return c.json({enabled:false});
  });
