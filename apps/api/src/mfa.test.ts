@@ -15,6 +15,9 @@ describe('TOTP MFA primitives',()=>{
   expect(encrypted).not.toContain(secret);
   expect(decryptTotpSecret(encrypted,key)).toBe(secret);
   expect(()=>decryptTotpSecret(encrypted,'different-key-value-that-is-long-enough')).toThrow();
+  const parts=encrypted.split('.');
+  expect(()=>decryptTotpSecret([parts[0],parts[1],Buffer.from('short').toString('base64url'),parts[3]].join('.'),key)).toThrow(/Invalid encrypted MFA secret/);
+  expect(()=>decryptTotpSecret([parts[0],Buffer.from('short').toString('base64url'),parts[2],parts[3]].join('.'),key)).toThrow(/Invalid encrypted MFA secret/);
   expect(()=>encryptTotpSecret(secret,'short')).toThrow();
  });
  it('creates single-use backup codes and consumes only the matching code',()=>{
