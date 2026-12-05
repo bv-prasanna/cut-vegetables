@@ -19,7 +19,7 @@ The first hardening batch delivered exact production CORS-origin validation, a 1
 | Authentication | HS256 JWT; issuer, audience, algorithm, expiry, issued-at and not-before validated; 15-minute access token | Implemented; refresh-token rotation and recovery remain open |
 | Session lifecycle | Database stores a digest of JWT session identifier; active user, membership and unrevoked/unexpired session rechecked on each protected request; logout revokes | Implemented baseline; add session inventory, rotation and revoke-all |
 | Password storage | Salted scrypt hash; timing-safe comparison; 12–1024 character input bound | Implemented; password change/recovery remain open |
-| Login brute-force control | Database-backed 8 failures in a 15-minute window per normalized email/organisation; generic credential error | Implemented; shared client/IP throttling and alerting remain open |
+| Login brute-force control | Database-backed 8 failures/15 minutes per normalized email/organisation; security branch adds atomic 20 attempts/minute per resolved client IP | Email/org control implemented on main; IP control pending branch CI/merge; alerting remains open |
 | MFA / OTP | Not implemented in FreshPrep | P1 blocker |
 | Invitations / recovery | No invitation or password-reset workflow | P1 blocker; no plaintext/admin-set temporary password workaround |
 | Authorization | Server-side permission map; roles loaded from membership rows, not client headers | Implemented baseline; expand resource-level IDOR/role matrix tests |
@@ -74,6 +74,8 @@ FreshPrep already differs in several useful ways:
 - Verify no secrets, production data or customer PII in repository history, logs, CI artifacts or demo fixtures.
 
 ### P1 — before broad customer onboarding
+- **Branch implementation (pending CI/merge):** client IP resolution uses the socket peer and only trusts X-Forwarded-For behind exact configured proxy peers; atomic PostgreSQL IP throttle is 20 attempts/minute; unit and PostgreSQL integration tests added.
+- **Branch CI gates (pending CI/merge):** npm dependency audit, Gitleaks repository scan and Semgrep TypeScript security analysis added to the UAT workflow. Resolve findings and ensure the full gate is green before merge.
 - Invitations: expiring, single-use, hashed tokens; organisation/role scope; explicit inviter permissions; auditable acceptance.
 - Password reset/change: single-use hashed expiring tokens; generic responses; revoke sessions after reset; no account enumeration.
 - MFA for privileged roles (at minimum SUPERADMIN, ADMIN and FINANCE), encrypted TOTP secret storage, replay protection, hashed one-time recovery codes and audited factor reset.
@@ -105,3 +107,10 @@ Coverage is automated-code coverage, not a security score or BRD completion perc
 **Security status: PRIVATE STAGING ONLY — NOT PRODUCTION APPROVED.**
 
 MFA/recovery/invitations, session lifecycle improvements, shared client/IP throttling, scanning, independent penetration testing and operational infrastructure controls remain outstanding. The implementation roadmap is tracked in [SECURITY_IMPLEMENTATION_PLAN.md](./SECURITY_IMPLEMENTATION_PLAN.md).
+
+
+## Security branch work in progress (not yet merged)
+
+- `security/account-lifecycle-hardening` adds exact trusted-proxy client IP resolution, a second PostgreSQL-backed login throttle (20 attempts/minute), unit and PostgreSQL integration tests, and dependency/secret/static-analysis CI jobs.
+- This is not considered implemented on `main` until the PR is reviewed, all jobs pass and the resulting merge SHA is verified.
+- The client-IP control depends on the runtime exposing the TCP peer address. Validate it with the actual deployment adapter and proxy topology; `app.request` tests cannot prove live socket behaviour.
