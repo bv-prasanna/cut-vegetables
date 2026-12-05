@@ -128,18 +128,28 @@ After deployment, check HTTPS `/health`, POST `/auth/login`, GET `/v1/me` with B
 
 See [SECURITY_REVIEW.md](./SECURITY_REVIEW.md) for the control register and BuildPro comparison. Production API now validates exact HTTPS CORS origins, limits request bodies to 1 MiB, emits server-generated correlation IDs and returns generic internal errors. The UAT Quality Gate must pass after these changes.
 
-Still outstanding before broad customer rollout: MFA, invitations, password recovery/change, refresh/session inventory, shared client/IP throttling, complete security audit events, dependency/SAST/secret scanning and independent penetration testing. FreshPrep intentionally does not accept wildcard CORS origins in production. The API uses bearer tokens rather than cookie sessions; do not move access tokens into cookies without a separate CSRF design.
+Still outstanding before broad customer rollout: MFA, invitations, password recovery/change, refresh/session inventory, complete security audit events, and independent penetration testing. A branch implementation adds database-backed client-IP login throttling (20 attempts/minute) and CI dependency, secret and TypeScript static-analysis gates; these controls are not active on main until the PR is merged and its CI passes. FreshPrep intentionally does not accept wildcard CORS origins in production. The API uses bearer tokens rather than cookie sessions; do not move access tokens into cookies without a separate CSRF design.
 
 ## 7. Security/UAT blockers before public launch
 
 - Tests and production runtime **have not yet been executed in a connected deployment**. Measure passing backend, web, mobile and database integration tests and coverage before launch.
 - Secure web and mobile operational writes are now integrated with authenticated APIs and selector choices; QR scanning, physical label printing, exception recovery and full floor UAT remain open.
 - New account bootstrap is one-time and currently does not implement password reset, MFA, refresh-token rotation or account invitation email. Add before customer rollout.
-- Login throttling is database-backed by email/organisation, but is not yet client/IP-aware. Do not trust forwarded-IP headers without explicit trusted-proxy configuration.
-- Login throttle is email/organization-based, not IP-aware; operationally review lockouts and rate-limit policy before production use.
+- Main currently has database-backed email/organisation lockout. The security branch adds a second database-backed client-IP threshold of 20 attempts/minute. Set `TRUSTED_PROXY_IPS` to exact comma-separated proxy peer IPs only when a proxy is used; the proxy must append observed client addresses. Arbitrary forwarded headers are ignored. Verify the actual hosting topology before enabling this setting.
 - Passwords entered in web admin are sent over HTTPS to the API (never over HTTP in production); handle issuance via secure channels.
 - Expo mobile now uses secure JWT login and role-specific task/action screens. A signed APK and physical Android verification are still required before field operation.
 - Recurrence materialization is implemented and a best-effort GitHub Actions schedule is present, but repository secrets and scheduled execution have not been verified. Finance/invoice/payment workflows remain incomplete.
 - The sample products have illustrative images/prices only.
 
 The platform should be treated as a **private pilot/staging environment**, not production-ready until these blockers are closed.
+
+
+## 8. Trusted proxy and client-IP throttling configuration
+
+The security hardening branch resolves the socket peer address first. It only considers `X-Forwarded-For` when that peer matches an exact IP in `TRUSTED_PROXY_IPS`. The forwarded chain is walked right-to-left, skipping configured trusted proxies; malformed chains fall back to the socket peer. This is designed for a controlled proxy chain, not arbitrary client-supplied headers.
+
+- Directly exposed API: leave `TRUSTED_PROXY_IPS` unset; the socket peer is used.
+- Behind a reverse proxy: configure only the exact proxy peer IP(s), and configure the proxy to append the address it observed. Do not use broad CIDRs or trust all proxies.
+- If the hosting platform uses dynamic proxy addresses, do not guess an allow-list. Confirm its documented forwarding contract and use a network-level trusted-proxy configuration before relying on IP-based throttling.
+- Client-IP login attempts are counted in the existing PostgreSQL auth-attempt table, with a target of 20 attempts per minute per resolved IP. Existing email/organisation lockout remains active independently.
+- Verify this behaviour in the actual deployed Node adapter; local in-memory `app.request` tests do not supply a real TCP socket peer.
