@@ -126,7 +126,7 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
   const parsed=z.object({challengeToken:z.string().min(32).max(200),code:z.string().min(6).max(32)}).safeParse(await c.req.json().catch(()=>null));
   if(!parsed.success)return c.json(reject('Invalid MFA verification request'),400);
   const client=await pool.connect();
-  let userId='',organizationId='';
+  let userId='',organizationId='',sessionId='';
   try{
    await client.query('BEGIN');
    const challenge=await client.query<{user_id:string;organization_id:string;failed_attempts:number}>(
