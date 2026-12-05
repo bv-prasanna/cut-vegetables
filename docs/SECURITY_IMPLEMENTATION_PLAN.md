@@ -97,3 +97,8 @@ Security implementation is on PR #2, branch `security/account-lifecycle-hardenin
 ### Account lifecycle UX verification update
 
 The secure portal now includes Forgot password, token-based reset completion, invitation acceptance and staff invitation listing/revocation. Full UAT quality gate #475 passed 7/7 on commit e23ee1edd3b72d79be888fc2c854f0ffaad1442a. Staging provider delivery, secrets and sender verification remain open.
+
+
+### Team Management role editor verification
+
+Staff invitation creation/list/revocation and role editing are now available in Team Management. Role edits are organisation-scoped and audited transactionally; self and protected Super Admin accounts are disabled in UI, with server-side enforcement. UAT quality gate #477 passed 7/7 on commit 4d844bfeed383e526d572d403a25455501c7ab52.

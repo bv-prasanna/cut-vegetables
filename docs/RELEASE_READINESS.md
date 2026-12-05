@@ -80,3 +80,8 @@ PR #2 now adds organisation-scoped staff role replacement and transactional secu
 ### Account lifecycle UX verification update
 
 The reset/accept pages and Team Management invitation/revocation UI are implemented and Chromium UAT passed as part of quality gate #475 (7/7 jobs). Production remains blocked on Resend sender verification, secret provisioning, real delivery validation and manual customer acceptance.
+
+
+### Team Management role editor verification
+
+Staff invitations, pending-invitation revocation and role editing are implemented. Full UAT quality gate #477 passed 7/7. Real Resend delivery, policy sign-off and infrastructure/penetration-test evidence remain required before production approval.

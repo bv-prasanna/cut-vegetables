@@ -87,3 +87,8 @@ Migration 0027 and API code add role-change audit events, tenant-scoped role rep
 ### Latest account lifecycle verification
 
 The reset/accept pages and staff invitation/revocation UI are implemented. UAT quality gate #475 passed 7/7 on commit e23ee1edd3b72d79be888fc2c854f0ffaad1442a. This verifies automated build and browser flows, not live Resend delivery, business UAT or overall 98% completion.
+
+
+### Latest Team Management role-editor evidence
+
+The Team Management screen now supports invitation creation, listing, revocation and staff role editing. Role edits are organisation-scoped, audited transactionally and guarded against self-role changes and protected Super Admin accounts. UAT quality gate #477 passed 7/7 on commit 4d844bfeed383e526d572d403a25455501c7ab52. The permission group remains partial until the complete action/resource IDOR matrix and business separation-of-duties sign-off are completed.

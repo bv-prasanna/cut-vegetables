@@ -165,3 +165,8 @@ Limitations: MFA is opt-in unless `MFA_ENFORCE_ROLES` is configured. The code ha
 ### Account lifecycle UI verification update
 
 Password reset request/completion, invitation acceptance and staff invitation/revocation screens are implemented. The latest full UAT quality gate #475 passed 7/7 on commit e23ee1edd3b72d79be888fc2c854f0ffaad1442a, including Chromium flows. Live Resend sender verification and real email delivery remain unverified.
+
+
+### Team Management role editor verification
+
+Team Management now supports editing assigned staff roles through the organisation-scoped role API. The UI disables self-role changes and protected Super Admin accounts; the API enforces the same controls and writes the audit event in the role transaction. Full UAT quality gate #477 passed 7/7 on commit 4d844bfeed383e526d572d403a25455501c7ab52.
