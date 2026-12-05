@@ -2,8 +2,8 @@ import {Hono} from 'hono';
 import {z} from 'zod';
 import type {Pool} from 'pg';
 import {canAny,type Role} from './authorization.js';
-import {BusinessFailure,inTransaction,recordEvent,systemEvent,respondError} from './ops-db.js';
-type Env={Variables:{userId:string;organizationId:string;roles:Role[]}};
+import {BusinessFailure,inTransaction,recordEvent,systemEvent,respondError,logInternalError} from './ops-db.js';
+type Env={Variables:{userId:string;organizationId:string;roles:Role[];requestId?:string}};
 const offerInput=z.object({
  code:z.string().trim().min(3).max(32).regex(/^[A-Za-z0-9_-]+$/).transform(v=>v.toUpperCase()),
  name:z.string().trim().min(3).max(120),description:z.string().trim().max(500).optional(),
@@ -17,7 +17,7 @@ function failPermission(roles:Role[],permission:string){if(!canAny(roles,permiss
 function parse<T extends z.ZodTypeAny>(value:unknown,schema:T):z.infer<T>{const r=schema.safeParse(value);if(!r.success)throw new BusinessFailure(400,'Invalid request: '+r.error.issues.map(i=>i.path.join('.')).join(', '));return r.data;}
 export function createOfferRoutes(pool:Pool){
  const app=new Hono<Env>();
- app.onError((err,c)=>{const e=respondError(err);if(e.status===500)console.error('Offer API failed',err);return c.json({error:e.message},e.status);});
+ app.onError((err,c)=>{const e=respondError(err);if(e.status===500)logInternalError('offer-routes',err,c.get('requestId'));return c.json(e.status===500?{error:e.message,requestId:c.get('requestId')}:{error:e.message},e.status);});
  app.get('/admin/offers',async c=>{
   failPermission(c.get('roles'),'marketing:write');
   const q=await pool.query('SELECT id,code,name,description,discount_type,discount_value,max_discount_paise,minimum_subtotal_paise,starts_at,ends_at,max_redemptions,per_buyer_limit,status,stacking_allowed,created_at FROM customer_offers WHERE producer_organization_id=$1 ORDER BY created_at DESC LIMIT 500',[c.get('organizationId')]);

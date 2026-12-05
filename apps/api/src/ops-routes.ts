@@ -3,10 +3,10 @@ import {z} from 'zod';
 import type {Pool} from 'pg';
 import {canAny,type Role} from './authorization.js';
 import {geoEventSchema} from './geo-events.js';
-import {BusinessFailure,inTransaction,recordEvent,requireRow,respondError,systemEvent} from './ops-db.js';
+import {BusinessFailure,inTransaction,recordEvent,requireRow,respondError,systemEvent,logInternalError} from './ops-db.js';
 import {notifyOrganization} from './notification-service.js';
 import {validateBatchYield} from './workflow.js';
-type Env={Variables:{userId:string;organizationId:string;roles:Role[]}};
+type Env={Variables:{userId:string;organizationId:string;roles:Role[];requestId?:string}};
 const uuid=z.string().uuid();
 const weight=z.number().int().positive().max(1_000_000_000);
 const event=geoEventSchema;
@@ -41,8 +41,8 @@ export function createOperationsRoutes(pool:Pool){
  const app=new Hono<Env>();
  app.onError((err,c)=>{
   const e=respondError(err);
-  if(e.status===500)console.error('Operational API error',err);
-  return c.json({error:e.message},e.status);
+  if(e.status===500)logInternalError('ops-routes',err,c.get('requestId'));
+  return c.json(e.status===500?{error:e.message,requestId:c.get('requestId')}:{error:e.message},e.status);
  });
  app.get('/ops/suppliers',async c=>{
   if(!canAny(c.get('roles'),'procurement:read')&&!canAny(c.get('roles'),'procurement:write'))

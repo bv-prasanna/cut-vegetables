@@ -2,8 +2,8 @@ import {Hono,type Context} from 'hono';
 import {z} from 'zod';
 import type {Pool} from 'pg';
 import {canAny,type Role} from './authorization.js';
-import {BusinessFailure,inTransaction,recordEvent,respondError,systemEvent} from './ops-db.js';
-type Env={Variables:{userId:string;organizationId:string;roles:Role[]}};
+import {BusinessFailure,inTransaction,recordEvent,respondError,systemEvent,logInternalError} from './ops-db.js';
+type Env={Variables:{userId:string;organizationId:string;roles:Role[];requestId?:string}};
 const httpsUrl=z.string().url().refine(value=>new URL(value).protocol==='https:',{message:'Use an HTTPS image or target URL'});
 const time=z.string().datetime({offset:true});
 const audience=z.enum(['ALL','CUSTOMERS','ZONE','SEGMENT']).default('ALL');
@@ -37,8 +37,8 @@ export function createMarketingRoutes(pool:Pool,clock:()=>Date=()=>new Date()){
  const app=new Hono<Env>();
  app.onError((err,c)=>{
   const e=respondError(err);
-  if(e.status===500)console.error('Marketing API error',err);
-  return c.json({error:e.message},e.status);
+  if(e.status===500)logInternalError('marketing-routes',err,c.get('requestId'));
+  return c.json(e.status===500?{error:e.message,requestId:c.get('requestId')}:{error:e.message},e.status);
  });
  app.get('/home/slides',async c=>{
   const q=await pool.query(`SELECT id,eyebrow,title AS headline,description,image_url AS "imageUrl",

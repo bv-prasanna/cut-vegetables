@@ -1,13 +1,13 @@
 import {Hono} from 'hono';
 import {z} from 'zod';
 import type {Pool} from 'pg';
-import {BusinessFailure,respondError} from './ops-db.js';
+import {BusinessFailure,respondError,logInternalError} from './ops-db.js';
 import type {Role} from './authorization.js';
-type Env={Variables:{userId:string;organizationId:string;roles:Role[]}};
+type Env={Variables:{userId:string;organizationId:string;roles:Role[];requestId?:string}};
 const category=z.enum(['ORDER','DELIVERY','SUPPORT','FINANCE','LOYALTY','SYSTEM']);
 export function createNotificationRoutes(pool:Pool){
  const app=new Hono<Env>();
- app.onError((err,c)=>{const e=respondError(err);if(e.status===500)console.error('Notification API failed',err);return c.json({error:e.message},e.status);});
+ app.onError((err,c)=>{const e=respondError(err);if(e.status===500)logInternalError('notification-routes',err,c.get('requestId'));return c.json(e.status===500?{error:e.message,requestId:c.get('requestId')}:{error:e.message},e.status);});
  app.get('/notifications',async c=>{
   const user=c.get('userId'),unreadOnly=c.req.query('unreadOnly')==='true';
   const [items,count]=await Promise.all([

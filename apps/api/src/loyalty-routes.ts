@@ -2,14 +2,14 @@ import {Hono} from 'hono';
 import {z} from 'zod';
 import type {Pool} from 'pg';
 import {canAny,type Role} from './authorization.js';
-import {BusinessFailure,inTransaction,recordEvent,systemEvent,respondError} from './ops-db.js';
-type Env={Variables:{userId:string;organizationId:string;roles:Role[]}};
+import {BusinessFailure,inTransaction,recordEvent,systemEvent,respondError,logInternalError} from './ops-db.js';
+type Env={Variables:{userId:string;organizationId:string;roles:Role[];requestId?:string}};
 const programInput=z.object({pointsPer100Rupees:z.number().int().positive().max(10000),paisePerPoint:z.number().int().positive().max(100000),minimumRedeemPoints:z.number().int().positive().default(1),maximumDiscountBps:z.number().int().min(1).max(10000)});
 function permission(roles:Role[],name:string){if(!canAny(roles,name))throw new BusinessFailure(403,'Permission denied');}
 function parse<T extends z.ZodTypeAny>(v:unknown,s:T):z.infer<T>{const r=s.safeParse(v);if(!r.success)throw new BusinessFailure(400,'Invalid request: '+r.error.issues.map(i=>i.path.join('.')).join(', '));return r.data;}
 export function createLoyaltyRoutes(pool:Pool){
  const app=new Hono<Env>();
- app.onError((err,c)=>{const e=respondError(err);if(e.status===500)console.error('Loyalty API failed',err);return c.json({error:e.message},e.status);});
+ app.onError((err,c)=>{const e=respondError(err);if(e.status===500)logInternalError('loyalty-routes',err,c.get('requestId'));return c.json(e.status===500?{error:e.message,requestId:c.get('requestId')}:{error:e.message},e.status);});
  app.get('/admin/loyalty/program',async c=>{
   permission(c.get('roles'),'finance:read');
   const q=await pool.query('SELECT id,points_per_100_rupees,paise_per_point,minimum_redeem_points,maximum_discount_bps,status,approved_by,approved_at,updated_at FROM loyalty_programs WHERE producer_organization_id=$1',[c.get('organizationId')]);
