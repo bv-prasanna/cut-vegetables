@@ -57,7 +57,12 @@ export function generateBackupCodes(count=10):{codes:string[];hashes:string[]}{
 export function hashBackupCode(code:string):string{return createHash('sha256').update(code.trim().toUpperCase()).digest('hex');}
 export function consumeBackupCode(code:string,hashes:string[]):string[]|null{
  const candidate=Buffer.from(hashBackupCode(code));
- const index=hashes.findIndex(hash=>{const expected=Buffer.from(hash);return expected.length===candidate.length&&timingSafeEqual(expected,candidate);});
+ let index=-1;
+ for(let i=0;i<hashes.length;i++){
+  const expected=Buffer.from(hashes[i]);
+  const equal=expected.length===candidate.length&&timingSafeEqual(expected,candidate);
+  if(equal)index=i;
+ }
  return index<0?null:hashes.filter((_,i)=>i!==index);
 }
 export function totpUri(secret:string,email:string,issuer='FreshPrep'):string{
