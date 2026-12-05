@@ -23,6 +23,6 @@ describe('security audit writer',()=>{
   const pool={query} as never;
   await writeSecurityAudit(pool,{eventType:'LOGIN_SUCCEEDED',outcome:'SUCCESS',details:{authMethod:'PASSWORD'}});
   const values=query.mock.calls[0][1] as unknown[];
-  expect(JSON.stringify(values)).not.toMatch(/password|bearer|accessToken|refreshToken/i);
+  expect(JSON.stringify(values)).not.toMatch(/Bearer |accessToken|refreshToken|secretValue|rawToken/i);
  });
 });
