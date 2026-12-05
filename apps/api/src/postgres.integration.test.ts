@@ -88,6 +88,11 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   const blockedUntilEnrolled=await request('/auth/login','POST',{email:adminEmail,password:adminPassword,organizationId:producerOrg},'');
   expect(blockedUntilEnrolled.status).toBe(403);
   if(originalRequiredRoles===undefined)delete process.env.MFA_ENFORCE_ROLES;else process.env.MFA_ENFORCE_ROLES=originalRequiredRoles;
+  const identity=await request('/v1/me');
+  const identityBody=await identity.json() as {userId:string};
+  const passwordRow=await pool.query<{password_hash:string}>('SELECT password_hash FROM users WHERE id=$1',[identityBody.userId]);
+  expect(passwordRow.rowCount).toBe(1);
+  expect(passwordMatches(adminPassword,passwordRow.rows[0].password_hash)).toBe(true);
   const status=await request('/v1/mfa/status');
   expect(status.status).toBe(200);
   expect(await status.json()).toMatchObject({enabled:false,remainingBackupCodes:0});
