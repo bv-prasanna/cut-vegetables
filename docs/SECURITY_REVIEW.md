@@ -10,18 +10,18 @@
 
 FreshPrep has a meaningful application-security foundation and is suitable for continued private staging work, but it is **not security-certified for public production**. This is a source-code and automated-test review, not a penetration test, infrastructure audit, privacy/legal assessment or live deployment verification.
 
-The first hardening batch delivered exact production CORS-origin validation, a 1 MiB request-body ceiling, server-generated correlation IDs, and safer error logging/responses. The documentation baseline is now aligned with main at `c83eea8`; run #391 confirms the documentation follow-up passed the same four-job quality gate. Run #390 is the latest code-specific verification.
+The main branch already contains exact production CORS-origin validation, a 1 MiB request-body ceiling, server-generated correlation IDs, and safer error logging/responses. The security branch adds trusted-proxy-aware IP throttling, session inventory/revocation, TOTP MFA, mobile MFA challenge handling, password change, recovery-code regeneration, MFA key rotation, a Super Admin audit-search API and CI security gates. Run #457 passed all seven automated jobs. The PR remains unmerged; these controls are not active on main.
 
 ## Control register
 
 | Security area | Current evidence | Status / action |
 |---|---|---|
 | Authentication | HS256 JWT; issuer, audience, algorithm, expiry, issued-at and not-before validated; 15-minute access token | Implemented; refresh-token rotation and recovery remain open |
-| Session lifecycle | Database stores a digest of JWT session identifier; active user, membership and unrevoked/unexpired session rechecked on each protected request; logout revokes | Implemented baseline; add session inventory, rotation and revoke-all |
-| Password storage | Salted scrypt hash; timing-safe comparison; 12–1024 character input bound | Implemented; password change/recovery remain open |
-| Login brute-force control | Database-backed 8 failures/15 minutes per normalized email/organisation; security branch adds atomic 20 attempts/minute per resolved client IP | Email/org control implemented on main; IP control pending branch CI/merge; alerting remains open |
-| MFA / OTP | Not implemented in FreshPrep | P1 blocker |
-| Invitations / recovery | No invitation or password-reset workflow | P1 blocker; no plaintext/admin-set temporary password workaround |
+| Session lifecycle | DB-backed JWT session digest; active user/membership/session rechecked on protected requests; inventory, single-session revoke, revoke-others and Super Admin organisation-wide revoke | Implemented on PR #2; refresh-token rotation/reuse detection remains open |
+| Password storage | Salted scrypt hash; timing-safe comparison; 12–1024 character input bound; re-authenticated password change revokes other sessions | Implemented on PR #2; verified-email reset remains open |
+| Login brute-force control | Database-backed 8 failures/15 minutes per normalized email/organisation plus atomic 20 attempts/minute per resolved client IP behind exact trusted proxies | Implemented on PR #2; lockout alerting remains open |
+| MFA / OTP | TOTP, encrypted AES-GCM seeds, replay prevention, five-attempt login challenge, hashed one-time recovery codes, password+factor disable and regeneration; mobile and web login challenges | Implemented on PR #2; optional role enforcement must be staged after enrolment |
+| Invitations / recovery | Password change and MFA recovery-code regeneration exist; email-based password reset and invitation delivery do not | P1 open; requires configured transactional email provider and verified sender |
 | Authorization | Server-side permission map; roles loaded from membership rows, not client headers | Implemented baseline; expand resource-level IDOR/role matrix tests |
 | Tenant isolation | Organisation scope in authentication and core order/operations queries | Implemented baseline; verify every tenant-owned resource and cross-tenant negative case |
 | SQL injection | Parameterized SQL in reviewed authentication and order paths | Good evidence; add SAST and hostile-input integration tests |
@@ -30,13 +30,13 @@ The first hardening batch delivered exact production CORS-origin validation, a 1
 | Request size | API body limited to 1 MiB | Implemented; tune only with documented endpoint need |
 | Error handling | Generic 500 response; structured logs avoid exception message/payload | Implemented; verify log access/retention |
 | Correlation IDs | Server-generated `X-Correlation-ID` on API responses | Implemented |
-| Audit | Actor/organisation-scoped operational event records and geo metadata in relevant workflows | Partial; security-event taxonomy, immutable retention and alerting open |
+| Audit | Append-only security audit ledger, immutable trigger, hashed IP/UA, login/session/MFA/password events, Super Admin organisation-scoped paginated search | Implemented on PR #2; retention policy, alerting and additional finance/role-change events remain open |
 | Bootstrap | One-time CLI Super Admin bootstrap with advisory lock; no HTTP bootstrap endpoint | Implemented; secure CLI environment and remove bootstrap variables after use |
-| Secrets | JWT secret required at startup and minimum 32 bytes | Partial; rotation and secret scanning evidence required |
+| Secrets | JWT secret required at startup; MFA dual-key read and atomic re-encryption command; rotation runbook | Implemented on PR #2; secret-manager operation and emergency restore drill remain operational requirements |
 | File upload / malware | No general file-upload pipeline in reviewed API | Not applicable to current routes; quarantine/validation/scanning required before future upload support |
-| Dependency/source scanning | No complete SCA/SAST/secret-scanning gate evidenced | Open P1 |
+| Dependency/source scanning | npm audit for root/mobile, Gitleaks history scan and Semgrep TypeScript scan | Implemented on PR #2; all passed in run #457 |
 | Infrastructure | HTTPS/TLS, database network policy, backups, restore, WAF/DDoS and production monitoring are provider/deployment responsibilities | Not verified; release blocker |
-| Mobile | JWT API and role-specific screens; no long-lived refresh token or secure credential recovery flow | Partial; verify device storage, release signing and physical-device response |
+| Mobile | Role-specific JWT API, TOTP/recovery-code challenge; access token remains memory-only | MFA UX implemented on PR #2; signed release, physical-device tests and refresh-token decision remain open |
 
 ## BuildPro comparison and reuse decisions
 
@@ -74,15 +74,12 @@ FreshPrep already differs in several useful ways:
 - Verify no secrets, production data or customer PII in repository history, logs, CI artifacts or demo fixtures.
 
 ### P1 — before broad customer onboarding
-- **Branch implementation (pending CI/merge):** client IP resolution uses the socket peer and only trusts X-Forwarded-For behind exact configured proxy peers; atomic PostgreSQL IP throttle is 20 attempts/minute; unit and PostgreSQL integration tests added.
-- **Branch CI gates (pending CI/merge):** npm dependency audit, Gitleaks repository scan and Semgrep TypeScript security analysis added to the UAT workflow. Resolve findings and ensure the full gate is green before merge.
-- Invitations: expiring, single-use, hashed tokens; organisation/role scope; explicit inviter permissions; auditable acceptance.
-- Password reset/change: single-use hashed expiring tokens; generic responses; revoke sessions after reset; no account enumeration.
-- MFA for privileged roles (at minimum SUPERADMIN, ADMIN and FINANCE), encrypted TOTP secret storage, replay protection, hashed one-time recovery codes and audited factor reset.
-- Shared client/IP authentication throttling behind explicitly trusted proxies, with alerting for repeated lockouts.
-- Session inventory, refresh-token rotation/reuse detection, device metadata minimisation, logout and administrator revoke-all.
-- Security audit events for login success/failure, lockout, logout, role changes, invitations, password/MFA changes, session revocation and privileged finance actions.
-- Dependency vulnerability scanning, secret scanning and static analysis in CI with reviewed severity thresholds.
+- **Implemented on PR #2:** trusted-proxy-aware client IP resolution and PostgreSQL-backed 20/minute IP throttling; npm audit, Gitleaks and Semgrep gates.
+- **Implemented on PR #2:** session inventory, individual and bulk revocation; append-only audit ledger and organisation-scoped Super Admin search.
+- **Implemented on PR #2:** TOTP MFA on web and mobile, one-time recovery codes and regeneration, password change, and MFA key rotation command/runbook.
+- **Still open:** verified-email password reset and invitation lifecycle; these require a configured transactional email provider and verified sender domain.
+- **Still open:** refresh-token rotation/reuse detection; decide whether short-lived memory-only access tokens are sufficient for the mobile release.
+- **Still open:** audit retention, alerting, role-change and privileged finance event coverage.
 - Expand IDOR/tenant-isolation tests to order, kitchen, invoice, support, delivery, contract, supplier, raw-lot and finance resources.
 
 ### P2 — operational maturity
@@ -93,8 +90,7 @@ FreshPrep already differs in several useful ways:
 
 ## Latest verification evidence (5 December 2026)
 
-- Code quality gate [run #390](https://github.com/bv-prasanna/cut-vegetables/actions/runs/47535188205): **4/4 jobs passed** (API/Web, PostgreSQL 16 integration, Expo mobile, Chromium browser UAT).
-- Documentation follow-up [run #391](https://github.com/bv-prasanna/cut-vegetables/actions/runs/47535372945): **4/4 jobs passed**.
+- Security branch quality gate [run #457](https://github.com/bv-prasanna/cut-vegetables/actions/runs/47552524125): **7/7 jobs passed** (API/Web, PostgreSQL 16 integration, Expo mobile, Chromium browser UAT, npm dependency audit, Gitleaks, Semgrep).
 - API: 160 passed, 17 skipped; API test files 31 passed, 1 skipped; 50.47% lines, 66.76% branches, 68.53% functions.
 - Web: 55 passed; 61.61% lines, 72.78% branches, 26.46% functions.
 - Mobile: 48 passed; 28.24% lines, 90.99% branches, 85.71% functions.
@@ -106,7 +102,7 @@ Coverage is automated-code coverage, not a security score or BRD completion perc
 
 **Security status: PRIVATE STAGING ONLY — NOT PRODUCTION APPROVED.**
 
-MFA/recovery/invitations, session lifecycle improvements, shared client/IP throttling, scanning, independent penetration testing and operational infrastructure controls remain outstanding. The implementation roadmap is tracked in [SECURITY_IMPLEMENTATION_PLAN.md](./SECURITY_IMPLEMENTATION_PLAN.md).
+Email-based password recovery and invitations, refresh-token rotation, audit retention/alerting, independent penetration testing and operational infrastructure controls remain outstanding. The completed security branch is still unmerged. The implementation roadmap is tracked in [SECURITY_IMPLEMENTATION_PLAN.md](./SECURITY_IMPLEMENTATION_PLAN.md).
 
 
 ## Security branch work in progress (not yet merged)
@@ -137,15 +133,14 @@ The audit workflow currently generates npm lock data during CI because the repos
 All these changes remain on PR #2 and are not active on main until full CI passes and the PR is merged. MFA, recovery, invitations and refresh-token rotation remain outstanding.
 
 
-## MFA/TOTP implementation added on the security branch (pending CI/merge)
+## MFA/TOTP implementation on the security branch (PR #2; not merged)
 
-- RFC 6238-compatible six-digit TOTP with ±1 time-step verification and replay prevention via persisted counter.
-- TOTP secrets encrypted at rest with AES-256-GCM. `MFA_ENCRYPTION_KEY` is required to enrol; use a secret with at least 32 random bytes and keep it in the deployment secret manager.
-- One-time recovery codes are generated once, stored as SHA-256 hashes, compared without early exit and consumed on use.
-- Login returns a five-minute, single-use MFA challenge when the account has MFA enabled. Five failed challenge attempts consume the challenge.
-- MFA enrollment requires password re-authentication, an authenticator confirmation, and returns recovery codes once.
-- MFA disable requires password re-authentication and an unused TOTP/recovery code.
-- Optional staged enforcement via `MFA_ENFORCE_ROLES=SUPERADMIN,ADMIN`. Keep this unset until all affected accounts have enrolled, then enable it; otherwise those users will be denied new logins.
-- Web portal now handles MFA login challenges and provides a Security workspace for MFA enrollment, recovery codes, session inventory and revocation.
+- RFC 6238 six-digit TOTP, ±1 time-step validation and persisted-counter replay prevention.
+- AES-256-GCM encrypted seeds, 12-byte IV and 16-byte authentication tag. MFA management routes are protected by the authenticated `/v1/*` middleware.
+- One-time recovery codes are SHA-256 hashed, compared without early exit, consumed on use and can be regenerated after password plus TOTP/recovery-code verification.
+- MFA login challenges expire after five minutes and are single-use; five failed attempts consume the challenge.
+- Web and mobile clients handle authenticator and recovery-code challenges. Mobile access tokens remain memory-only.
+- Optional staged enforcement via `MFA_ENFORCE_ROLES=SUPERADMIN,ADMIN`. Keep unset until all affected users have enrolled and client login UX is verified.
+- Dual-key decryption and `npm run mfa:key-rotate --workspace @freshprep/api` provide controlled seed re-encryption. See [MFA_KEY_ROTATION_RUNBOOK.md](./MFA_KEY_ROTATION_RUNBOOK.md).
 
-Limitations: MFA is opt-in unless `MFA_ENFORCE_ROLES` is configured. Recovery codes are displayed only at enrollment; a recovery-code regeneration flow is still needed. Encryption-key rotation procedure and independent MFA security review remain release requirements. This code is on PR #2 and is not live on main pending CI and review.
+Limitations: MFA is opt-in unless `MFA_ENFORCE_ROLES` is configured. The code has passed the latest automated gate but remains on unmerged PR #2; independent cryptographic/penetration review and production secret-manager operations remain required.
