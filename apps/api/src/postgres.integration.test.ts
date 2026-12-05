@@ -114,9 +114,13 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   expect(challenge.mfaRequired).toBe(true);
   const verified=await request('/auth/mfa/verify','POST',{challengeToken:challenge.challengeToken,code:totpAt(setup.secret,new Date(Date.now()+30_000)).code},'');
   expect(verified.status).toBe(200);
-  const verifiedToken=(await verified.json() as Login).accessToken;
+  const verifiedBody=await verified.json() as Login;
+  const verifiedToken=verifiedBody.accessToken;
+  expect(typeof verifiedToken).toBe('string');
+  expect(verifiedToken.split('.')).toHaveLength(3);
+  const payload=JSON.parse(Buffer.from(verifiedToken.split('.')[1],'base64url').toString('utf8')) as Record<string,unknown>;
   const verifiedClaims=await verifyJwt(verifiedToken,secret,new Date());
-  expect(verifiedClaims).not.toBeNull();
+  expect(verifiedClaims,JSON.stringify({payload,tokenLength:verifiedToken.length})).not.toBeNull();
   const persistedSession=await pool.query('SELECT session_id,token_hash,revoked_at,expires_at FROM auth_sessions WHERE token_hash=$1',[verifiedClaims!.sessionHash]);
   expect(persistedSession.rowCount).toBe(1);
   expect(persistedSession.rows[0].revoked_at).toBeNull();
