@@ -15,7 +15,7 @@ describe('account lifecycle screens',()=>{
   expect(html).toContain('disabled=""');
  });
  it('allows an existing invitee to accept without changing their password',()=>{
-  const html=renderToStaticMarkup(<AccountLifecycle base="/api" mode="invitation-accept" token="x".repeat(43) onBack={()=>{}}/>);
+  const html=renderToStaticMarkup(<AccountLifecycle base="/api" mode="invitation-accept" token={'x'.repeat(43)} onBack={()=>{}}/>);
   expect(html).toContain('Existing users can leave it blank');
   expect(html).toContain('Accept invitation');
  });
