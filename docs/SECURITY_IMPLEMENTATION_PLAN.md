@@ -21,7 +21,7 @@
 |---|---|---|---|
 | P0 | Update and reconcile security/requirements docs | Current main SHA, CI run, known gaps and release decision | Complete in this documentation batch |
 | P1 | Security CI gates | Dependency audit with lockfile; secret scanning; TypeScript/static checks; SARIF or actionable reports; no silent critical/high vulnerabilities | Inspect lockfile and workflow |
-| P1 | Shared abuse controls | DB-backed or shared-store rate limits for login/recovery/invite/MFA; trusted-proxy allow-list; spoofed-header tests | Deployment proxy topology |
+| P1 | Shared abuse controls | Login IP throttle and trusted-proxy resolution added on branch; extend same shared control to recovery/invite/MFA endpoints | Deployment proxy topology |
 | P1 | Password change/reset | Single-use hashed tokens, expiry, generic request response, atomic consume, session revocation, audit event, integration tests | Email provider for delivery |
 | P1 | Invitations | Organisation/role scope, inviter permission, one-time hashed token, expiry, pending membership lifecycle, audit event, duplicate/concurrency tests | Email provider and approved invitation policy |
 | P1 | MFA | TOTP enrollment/confirmation, encrypted secret storage, replay prevention, step-up for privileged roles, hashed recovery codes, audited reset | Secret encryption key management and recovery policy |
@@ -51,4 +51,4 @@
 
 ## Current implementation status
 
-This document defines the next work packages; it does not claim these features are implemented. The first code batch is to inspect the exact migration/auth architecture and add safe automated security scanning without introducing unreviewed runtime dependencies. Account lifecycle features follow only with a secure token delivery and key-management configuration.
+This document defines the next work packages; it does not claim these features are implemented. The first code batch now adds client-IP resolution, atomic PostgreSQL IP login throttling, trusted-proxy spoofing tests, a PostgreSQL limit/expiry integration test, and CI dependency/secret/static-analysis gates. These changes remain pending PR CI and review. Account lifecycle features follow only with a secure token delivery and key-management configuration.
