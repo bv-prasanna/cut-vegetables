@@ -1,4 +1,4 @@
-import React,{useCallback,useEffect,useState} from 'react';
+import React,{useCallback,useEffect,useRef,useState} from 'react';
 import './security-settings.css';
 import {apiRequest,FriendlyApiError} from './api-errors';
 
@@ -9,6 +9,8 @@ async function call<T>(base:string,path:string,token:string,method='GET',payload
  return apiRequest<T>(base,path,{token,method,payload});
 }
 export default function SecuritySettings({base,token,isSuperAdmin,onSessionExpired}:Props){
+ const onSessionExpiredRef=useRef(onSessionExpired);
+ useEffect(()=>{onSessionExpiredRef.current=onSessionExpired;},[onSessionExpired]);
  const [status,setStatus]=useState<MfaStatus>({enabled:false,remainingBackupCodes:0});
  const [sessions,setSessions]=useState<SessionRow[]>([]);
  const [password,setPassword]=useState(''),[secret,setSecret]=useState(''),[uri,setUri]=useState('');
@@ -22,15 +24,15 @@ export default function SecuritySettings({base,token,isSuperAdmin,onSessionExpir
    ]);
    setStatus(mfa);setSessions(rows);
   }catch(e){
-   if(e instanceof FriendlyApiError&&e.status===401)onSessionExpired();
+   if(e instanceof FriendlyApiError&&e.status===401)onSessionExpiredRef.current();
    setError(e instanceof Error?e.message:'Unable to load security settings');
   }
- },[base,token,onSessionExpired]);
+ },[base,token]);
  useEffect(()=>{void refresh();},[refresh]);
  async function run(action:()=>Promise<void>,success:string){
   setBusy(true);setError('');setNotice('');
   try{await action();setNotice(success);await refresh();}
-  catch(e){if(e instanceof FriendlyApiError&&e.status===401)onSessionExpired();setError(e instanceof Error?e.message:'Security action failed');}
+  catch(e){if(e instanceof FriendlyApiError&&e.status===401)onSessionExpiredRef.current();setError(e instanceof Error?e.message:'Security action failed');}
   finally{setBusy(false);}
  }
  async function beginEnrollment(){
