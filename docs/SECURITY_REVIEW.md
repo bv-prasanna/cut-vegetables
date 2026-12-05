@@ -67,7 +67,7 @@ FreshPrep already has different or stronger choices in several areas:
 2. Request-body ceiling of 1 MiB, returning HTTP 413 before route parsing.
 3. Server-generated UUID correlation ID on every API response as `X-Correlation-ID`.
 4. Correlation ID is included in generic internal-error responses and structured error logs.
-5. Internal exception messages are no longer written to logs by the global API error handler; clients receive a generic error.
+5. Internal exception messages are no longer serialized by API route error handlers; logs contain only component, exception type and correlation ID, and clients receive a generic error.
 6. Automated tests cover CORS misconfiguration, request-size rejection, correlation IDs and security headers.
 
 ## Priority remediation plan
