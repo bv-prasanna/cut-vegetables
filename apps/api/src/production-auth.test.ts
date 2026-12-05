@@ -25,6 +25,7 @@ function createMockPool(){
     return {rows:[{id:userId,password_hash:stored,active:true}],rowCount:1};
    if(sql.startsWith('SELECT 1 FROM memberships'))
     return {rows:[{ok:true}],rowCount:1};
+   if(sql.startsWith('INSERT INTO security_audit_events'))return {rows:[],rowCount:1};
    if(sql.startsWith('INSERT INTO auth_sessions')) {
     sessionHash=args[2];
     return {rows:[],rowCount:1};
