@@ -1,4 +1,4 @@
-# FreshPrep — release readiness (22 November 2026)
+# FreshPrep — release readiness (5 December 2026)
 
 ## Current gate
 
@@ -6,34 +6,43 @@
 
 - Customer UAT: **NOT CERTIFIED**
 - Production release: **NOT READY**
-- Current main commit: cb1605187542af15d2fa564cfa6399a98af34ea5
-- Latest CI run: 44990780073 — API/Web, PostgreSQL 16, Expo mobile and Chromium jobs all passed (4/4).
+- Security review: [SECURITY_REVIEW.md](./SECURITY_REVIEW.md) — hardening batch committed; CI and live deployment verification pending.
+- Main baseline before this security batch: `1b5cf556aa61c1165fb933431d91f5564a833938`
+- Current security batch commits: see Git history for CORS/body-limit/correlation hardening.
+- Latest prior verified UAT Quality Gate: run #379 on 4 December 2026, 4/4 jobs passed. This predates the security hardening in this update.
 
-## Implemented and CI-verified
+## Security controls implemented
 
-- JWT-authenticated PostgreSQL API, one-time Super Admin bootstrap, organisation scoping and role enforcement.
-- Customer one-off and recurring ordering, server-side cutoff/slot checks, idempotency and recurrence generation service.
-- Procurement/raw lots, production/yield, QC, packing, dispatch, assigned-driver POD and auditable location/unavailable events.
-- Secure web operational actions with selection-driven records; server checks permissions and organisation scope.
-- Added a protected all-slot daily production summary endpoint with a real PostgreSQL multi-slot aggregation and role-denial test (CI 44990780073, 4/4 passed). The secure web screen still needs to consume and display this summary before the cutter-board UI item can be signed off.
-- Expo secure JWT mobile app with role-specific operational actions and selection-based IDs.
-- Secure marketing CMS for scheduled hero banners and announcements; public content filters by active publication window.
-- GitHub Actions: API/Web typecheck, tests/build; PostgreSQL 16 integration; Expo typecheck/tests; Chromium browser flows.
-- Best-effort recurring materializer workflow added; it requires repository secrets and live schedule verification.
+- JWT-authenticated PostgreSQL API; 15-minute signed tokens; active user, tenant membership, roles and session state rechecked on protected requests.
+- Database-backed session revocation and one-time CLI Super Admin bootstrap.
+- Salted scrypt password hashes and database-backed login lockout (8 failed attempts per email/organisation in 15 minutes).
+- Server-side permission checks, organisation scoping and parameterized SQL in reviewed core paths.
+- Exact HTTPS production CORS allow-list validation; wildcard and non-origin URL entries rejected.
+- 1 MiB request-body limit, standard security headers, no-store response policy and server-generated correlation IDs.
+- Generic internal error responses and structured logs that avoid exception-message disclosure.
+- Automated negative tests for anonymous access, client-supplied role spoofing, JWT tampering/revocation and route permission denial.
 
-## Remaining release blockers
+## Remaining security blockers
 
-1. **Staging and infrastructure:** no confirmed live staging deployment, production environment verification, monitoring, backup/restore rehearsal or rollback evidence.
+1. **Account lifecycle:** invitations, password recovery/change, MFA, refresh-token/session inventory and administrative session revocation are not implemented.
+2. **Abuse prevention:** login throttling is email/organisation-based; shared client/IP throttling and security alerting remain open.
+3. **Security assurance:** no independent penetration test or full SCA/SAST/secret-scanning gate is evidenced.
+4. **Audit completeness:** login, role changes, recovery/MFA, session and sensitive finance security events need a formal audit/retention policy.
+5. **Infrastructure:** production HTTPS, TLS database connection, network restrictions, secrets rotation, backups/restore, monitoring and incident response are not verified.
+6. **Mobile release:** secure-storage review, signed Android release, physical-device testing and lost-device/session revocation remain open.
+
+## Product and operational release blockers
+
+1. **Staging and infrastructure:** no confirmed live staging deployment, monitoring, backup/restore rehearsal or rollback evidence.
 2. **Mobile release:** no verified signed Android APK or physical-device UAT. GPS permission, offline/poor network, app restart and session expiry still require field checks.
 3. **Commercial data:** real cut-specific photographs, approved prices, zones, cut tolerances, packaging, hygiene/expiry claims and service policies await business sign-off.
-4. **Recurring reliability:** configure and verify FRESHPREP_DATABASE_URL and FRESHPREP_PRODUCER_ORG_ID; GitHub scheduled workflows are best-effort, not an SLA. Blocked-occurrence alert escalation remains incomplete.
-5. **Commercial modules:** offers/coupons/loyalty and finance/GST/invoices/credit/payments/reconciliation remain incomplete.
-6. **Customer engagement:** notifications, support, complaints, shortages, substitutions and returns remain incomplete.
-7. **Account lifecycle:** invitations, password reset/recovery, MFA and full account administration remain incomplete.
-8. **Operational UAT:** physical receiving, cutting yield, QC quarantine/rework, packing/label scanning, route execution, partial/failed delivery and cold-chain checks need controlled pilot evidence.
+4. **Recurring reliability:** configure and verify scheduler secrets and live scheduled execution; blocked-occurrence alert escalation remains incomplete.
+5. **Commercial modules:** finance/GST/invoices/credit/payments/reconciliation and approved refund policies remain incomplete.
+6. **Customer engagement:** external email/SMS/push delivery, substitutions, returns and SLA escalation remain incomplete.
+7. **Operational UAT:** physical receiving, cutting yield, QC quarantine/rework, packing/label scanning, route execution, partial/failed delivery and cold-chain checks need controlled pilot evidence.
 
 ## Acceptance rule
 
-All-green CI is evidence of automated code checks, not visual sign-off, regulatory clearance, live deployment, physical device testing or customer acceptance. Do not accept real customer payments or promise production fulfilment until the blockers above are closed and documented.
+All-green CI is evidence of automated code checks, not visual sign-off, regulatory clearance, live deployment, physical device testing, independent security testing or customer acceptance. Do not accept real customer payments or promise production fulfilment until the blockers are closed and documented.
 
-See 98_PERCENT_COMPLETION_PLAN.md, UAT_AUDIT_2026-11.md, FINAL_UAT_CHECKLIST.md, JWT_DEPLOYMENT.md and RECURRING_ORDERS.md.
+See [SECURITY_REVIEW.md](./SECURITY_REVIEW.md), [98_PERCENT_COMPLETION_PLAN.md](./98_PERCENT_COMPLETION_PLAN.md), [FINAL_UAT_CHECKLIST.md](./FINAL_UAT_CHECKLIST.md), [JWT_DEPLOYMENT.md](./JWT_DEPLOYMENT.md) and [RECURRING_ORDERS.md](./RECURRING_ORDERS.md).

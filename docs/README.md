@@ -5,5 +5,7 @@
 - [Business requirements — BRD v3 (Markdown)](./BRD_v3.md)
 - [Software requirements — SRS v3 (Markdown)](./SRS_v3.md)
 - [Implementation status and roadmap](./IMPLEMENTATION.md)
+- [Security review, BuildPro comparison and remediation register](./SECURITY_REVIEW.md)
+- [Release readiness and deployment gates](./RELEASE_READINESS.md)
 
 The repository Markdown documents provide a version-controlled requirements baseline covering the v3 features and policies. The separately authored downloadable Word versions have not been uploaded as binary files to GitHub. When updating requirements, keep the documents, tests, implementation and traceability aligned. Open commercial policy items remain subject to business approval.

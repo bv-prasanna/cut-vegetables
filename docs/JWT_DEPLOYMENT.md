@@ -124,11 +124,18 @@ After deployment, check HTTPS `/health`, POST `/auth/login`, GET `/v1/me` with B
 
 `VITE_API_BASE_URL` is a **public** address, not a secret. JWT_SECRET, BOOTSTRAP_PASSWORD and DATABASE_URL must **never** be prefixed with `VITE_` or committed.
 
-## 6. Security/UAT blockers before public launch
+## 6. Security hardening and account lifecycle status
+
+See [SECURITY_REVIEW.md](./SECURITY_REVIEW.md) for the control register and BuildPro comparison. Production API now validates exact HTTPS CORS origins, limits request bodies to 1 MiB, emits server-generated correlation IDs and returns generic internal errors. The UAT Quality Gate must pass after these changes.
+
+Still outstanding before broad customer rollout: MFA, invitations, password recovery/change, refresh/session inventory, shared client/IP throttling, complete security audit events, dependency/SAST/secret scanning and independent penetration testing. FreshPrep intentionally does not accept wildcard CORS origins in production. The API uses bearer tokens rather than cookie sessions; do not move access tokens into cookies without a separate CSRF design.
+
+## 7. Security/UAT blockers before public launch
 
 - Tests and production runtime **have not yet been executed in a connected deployment**. Measure passing backend, web, mobile and database integration tests and coverage before launch.
 - Secure web and mobile operational writes are now integrated with authenticated APIs and selector choices; QR scanning, physical label printing, exception recovery and full floor UAT remain open.
-- New account bootstrap is one-time and currently does not implement password reset, MFA or account invitation email. Add before customer rollout.
+- New account bootstrap is one-time and currently does not implement password reset, MFA, refresh-token rotation or account invitation email. Add before customer rollout.
+- Login throttling is database-backed by email/organisation, but is not yet client/IP-aware. Do not trust forwarded-IP headers without explicit trusted-proxy configuration.
 - Login throttle is email/organization-based, not IP-aware; operationally review lockouts and rate-limit policy before production use.
 - Passwords entered in web admin are sent over HTTPS to the API (never over HTTP in production); handle issuance via secure channels.
 - Expo mobile now uses secure JWT login and role-specific task/action screens. A signed APK and physical Android verification are still required before field operation.
