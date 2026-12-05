@@ -50,6 +50,35 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   expect(products.length).toBeGreaterThanOrEqual(100);
   variantId=products[0].id;grams=products[0].minimum_grams;basePrice=products[0].price_paise_per_kg;minimumGrams=products[0].minimum_grams;incrementGrams=products[0].increment_grams;quoteVariantId=products[1].id;quoteGrams=products[1].minimum_grams;quoteBasePrice=products[1].price_paise_per_kg;quoteMinimum=products[1].minimum_grams;quoteIncrement=products[1].increment_grams;
  });
+ it('lists sessions, revokes selected sessions and revokes other sessions safely',async()=>{
+  const first=await request('/v1/sessions');
+  expect(first.status).toBe(200);
+  const initial=await first.json() as {id:string;current:boolean;active:boolean}[];
+  expect(initial.some(s=>s.current&&s.active)).toBe(true);
+  const secondLogin=await request('/auth/login','POST',{
+   email:adminEmail,password:adminPassword,organizationId:producerOrg
+  },'');
+  expect(secondLogin.status).toBe(200);
+  const secondToken=(await secondLogin.json() as Login).accessToken;
+  const afterSecond=await request('/v1/sessions');
+  const rows=await afterSecond.json() as {id:string;current:boolean;active:boolean}[];
+  expect(rows.filter(s=>s.active).length).toBeGreaterThanOrEqual(2);
+  const revokedOthers=await request('/v1/sessions/revoke-others','POST',{});
+  expect(revokedOthers.status).toBe(200);
+  expect((await revokedOthers.json() as {revokedCount:number}).revokedCount).toBeGreaterThanOrEqual(1);
+  expect((await request('/v1/me','GET',undefined,secondToken)).status).toBe(401);
+  expect((await request('/v1/me')).status).toBe(200);
+  const thirdLogin=await request('/auth/login','POST',{
+   email:adminEmail,password:adminPassword,organizationId:producerOrg
+  },'');
+  const thirdToken=(await thirdLogin.json() as Login).accessToken;
+  const thirdSessions=await request('/v1/sessions');
+  const third= (await thirdSessions.json() as {id:string;current:boolean}[]).find(s=>s.current);
+  expect(third).toBeTruthy();
+  const deleted=await request('/v1/sessions/'+third!.id,'DELETE',undefined,adminToken);
+  expect(deleted.status).toBe(200);
+  expect((await request('/v1/me','GET',undefined,thirdToken)).status).toBe(401);
+ });
  it('rejects untrusted role header and unauthorised endpoints',async()=>{
   expect((await app.request('/v1/admin/staff',{headers:{'x-role':'SUPERADMIN'}})).status).toBe(401);
   expect((await app.request('/v1/ops/production-plan?date='+deliveryDate)).status).toBe(401);
@@ -768,5 +797,14 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   // the dashboard feed is intentionally limited to the latest 12 events.
   expect(report.recentEvents.length).toBeGreaterThan(0);
   expect((await request('/v1/admin/insights','GET',undefined,customerToken)).status).toBe(403);
+ });
+
+ it('allows only Super Admin to revoke every active session in its organisation',async()=>{
+  const customerDenied=await request('/v1/admin/sessions/revoke-all','POST',{},customerToken);
+  expect(customerDenied.status).toBe(403);
+  const adminResult=await request('/v1/admin/sessions/revoke-all','POST',{});
+  expect(adminResult.status).toBe(200);
+  expect((await adminResult.json() as {revokedCount:number}).revokedCount).toBeGreaterThan(0);
+  expect((await request('/v1/me')).status).toBe(401);
  });
 });
