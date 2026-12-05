@@ -26,14 +26,21 @@ export function encryptTotpSecret(secret:string,key:string|undefined):string{
  const encrypted=Buffer.concat([cipher.update(secret,'utf8'),cipher.final()]);
  return ['v1',iv.toString('base64url'),cipher.getAuthTag().toString('base64url'),encrypted.toString('base64url')].join('.');
 }
-export function decryptTotpSecret(value:string,key:string|undefined):string{
+export function decryptTotpSecret(value:string,key:string|undefined,previousKey:string|undefined=process.env.MFA_ENCRYPTION_KEY_PREVIOUS):string{
  const [version,iv,tag,data]=value.split('.');
  if(version!=='v1'||!iv||!tag||!data)throw new Error('Invalid encrypted MFA secret');
  const ivBytes=Buffer.from(iv,'base64url'),tagBytes=Buffer.from(tag,'base64url'),ciphertext=Buffer.from(data,'base64url');
  if(ivBytes.length!==12||tagBytes.length!==16||ciphertext.length===0)throw new Error('Invalid encrypted MFA secret');
- const decipher=createDecipheriv('aes-256-gcm',encryptionKey(key),ivBytes,{authTagLength:16});
- decipher.setAuthTag(tagBytes);
- return Buffer.concat([decipher.update(Buffer.from(data,'base64url')),decipher.final()]).toString('utf8');
+ const decryptWith=(candidate:string|undefined)=> {
+  const decipher=createDecipheriv('aes-256-gcm',encryptionKey(candidate),ivBytes,{authTagLength:16});
+  decipher.setAuthTag(tagBytes);
+  return Buffer.concat([decipher.update(ciphertext),decipher.final()]).toString('utf8');
+ };
+ try{return decryptWith(key);}
+ catch(error){
+  if(!previousKey||previousKey===key)throw error;
+  return decryptWith(previousKey);
+ }
 }
 export function totpAt(secret:string,at:Date=new Date()):{code:string;counter:number}{
  const counter=Math.floor(at.getTime()/30000);
