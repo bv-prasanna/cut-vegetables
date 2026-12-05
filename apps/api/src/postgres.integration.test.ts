@@ -95,12 +95,12 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   expect(confirmed.status).toBe(200);
   const backup=(await confirmed.json() as {enabled:boolean;backupCodes:string[]});
   expect(backup.enabled).toBe(true);expect(backup.backupCodes).toHaveLength(10);
-  expect((await request('/v1/mfa/status')).json()).resolves.toMatchObject({enabled:true,remainingBackupCodes:10});
+  await expect((await request('/v1/mfa/status')).json()).resolves.toMatchObject({enabled:true,remainingBackupCodes:10});
   const login=await request('/auth/login','POST',{email:adminEmail,password:adminPassword,organizationId:producerOrg},'');
   expect(login.status).toBe(202);
   const challenge=(await login.json() as {mfaRequired:boolean;challengeToken:string});
   expect(challenge.mfaRequired).toBe(true);
-  const verified=await request('/auth/mfa/verify','POST',{challengeToken:challenge.challengeToken,code:totpAt(setup.secret,new Date()).code},'');
+  const verified=await request('/auth/mfa/verify','POST',{challengeToken:challenge.challengeToken,code:totpAt(setup.secret,new Date(Date.now()+30_000)).code},'');
   expect(verified.status).toBe(200);
   const verifiedToken=(await verified.json() as Login).accessToken;
   expect((await request('/v1/me','GET',undefined,verifiedToken)).status).toBe(200);
