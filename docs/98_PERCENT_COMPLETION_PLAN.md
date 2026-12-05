@@ -190,3 +190,8 @@ PR #2 has expanded to include:
 - Unit and PostgreSQL integration tests.
 
 This work is still pending CI and merge. It does not yet close MFA, recovery, invitations or refresh-token rotation.
+
+
+### MFA milestone added on security branch
+
+TOTP enrollment, encrypted seed storage, one-time recovery codes, login challenges and web Security settings are now included in PR #2. MFA remains opt-in until the deployment explicitly sets `MFA_ENFORCE_ROLES` after existing privileged accounts have enrolled. Mobile MFA UX, recovery-code regeneration, key rotation and other account lifecycle features remain outstanding.
