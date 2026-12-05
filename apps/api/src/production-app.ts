@@ -174,6 +174,24 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
    return c.json({tokenType:'Bearer',accessToken:issued.accessToken,token:issued.accessToken,expiresInSeconds:issued.expiresInSeconds});
   }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}finally{client.release();}
  });
+ app.use('/v1/*',async(c,next)=>{
+  const token=readBearer(c.req.header('authorization'));
+  if(!token)return c.json(reject('Unauthorized'),401);
+  const verified=await verifyJwt(token,secret,clock());
+  if(!verified)return c.json(reject('Unauthorized'),401);
+  const q=await pool.query<{user_id:string;organization_id:string;role:string;session_id:string}>(`SELECT s.user_id,s.organization_id,m.role,s.session_id FROM auth_sessions s
+ JOIN users u ON u.id=s.user_id AND u.active=true
+ JOIN memberships m ON m.user_id=s.user_id AND m.organization_id=s.organization_id
+ WHERE s.token_hash=$1 AND s.user_id=$2 AND s.organization_id=$3
+  AND s.revoked_at IS NULL AND s.expires_at>$4`,[
+    verified.sessionHash,verified.userId,verified.organizationId,clock()
+  ]);
+  if(!q.rowCount)return c.json(reject('Unauthorized'),401);
+  const roles=q.rows.map(r=>r.role).filter(isRole);
+  if(!roles.length)return c.json(reject('Forbidden'),403);
+  c.set('userId',q.rows[0].user_id);c.set('organizationId',q.rows[0].organization_id);c.set('roles',roles);c.set('sessionId',q.rows[0].session_id);
+  await next();
+ });
  app.get('/v1/mfa/status',async c=>{
   const result=await pool.query<{enabled:boolean;backup_code_count:number}>(
    `SELECT enabled,cardinality(backup_code_hashes)::int AS backup_code_count
@@ -238,24 +256,7 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
   await writeSecurityAudit(pool,{organizationId:c.get('organizationId'),actorUserId:c.get('userId'),targetUserId:c.get('userId'),eventType:'MFA_DISABLED',outcome:'SUCCESS',requestId:c.get('requestId')});
   return c.json({enabled:false});
  });
- app.use('/v1/*',async(c,next)=>{
-  const token=readBearer(c.req.header('authorization'));
-  if(!token)return c.json(reject('Unauthorized'),401);
-  const verified=await verifyJwt(token,secret,clock());
-  if(!verified)return c.json(reject('Unauthorized'),401);
-  const q=await pool.query<{user_id:string;organization_id:string;role:string;session_id:string}>(`SELECT s.user_id,s.organization_id,m.role,s.session_id FROM auth_sessions s
- JOIN users u ON u.id=s.user_id AND u.active=true
- JOIN memberships m ON m.user_id=s.user_id AND m.organization_id=s.organization_id
- WHERE s.token_hash=$1 AND s.user_id=$2 AND s.organization_id=$3
-  AND s.revoked_at IS NULL AND s.expires_at>$4`,[
-    verified.sessionHash,verified.userId,verified.organizationId,clock()
-  ]);
-  if(!q.rowCount)return c.json(reject('Unauthorized'),401);
-  const roles=q.rows.map(r=>r.role).filter(isRole);
-  if(!roles.length)return c.json(reject('Forbidden'),403);
-  c.set('userId',q.rows[0].user_id);c.set('organizationId',q.rows[0].organization_id);c.set('roles',roles);c.set('sessionId',q.rows[0].session_id);
-  await next();
- });
+
  app.post('/v1/logout',async c=>{
   const verified=await verifyJwt(readBearer(c.req.header('authorization'))??'',secret,clock());
   if(!verified)return c.json(reject('Unauthorized'),401);
