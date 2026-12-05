@@ -142,3 +142,13 @@ All these changes remain on PR #2 and are not active on main until the PR is rev
 - Dual-key decryption and `npm run mfa:key-rotate --workspace @freshprep/api` provide controlled seed re-encryption. See [MFA_KEY_ROTATION_RUNBOOK.md](./MFA_KEY_ROTATION_RUNBOOK.md).
 
 Limitations: MFA is opt-in unless `MFA_ENFORCE_ROLES` is configured. The code has passed the latest automated gate but remains on unmerged PR #2; independent cryptographic/penetration review and production secret-manager operations remain required.
+
+
+## Password recovery and organisation invitations — PR #2 follow-up
+
+- Added password-reset token storage with SHA-256 digests only, 30-minute expiry, single-use row locking, generic request responses, three requests per account/hour, and all-session plus outstanding-MFA-challenge revocation after completion.
+- Added Resend adapter with explicit env configuration, HTTPS-only production action URLs, HTML escaping, bounded request timeout and no raw provider error logging.
+- Added organisation invitation inventory with role allow-list, inviter restrictions, expiry, revocation, one-time acceptance, tenant binding and new-account password requirements. Existing users are not forced to change their password when joining another organisation.
+- Added `email_verified_at` set only after successful mailbox proof through a one-time reset or invitation link.
+- Automated checks added for email URL/config safety and real-PostgreSQL reset/invitation workflows, replay, role escalation and tenant access.
+- Outstanding: browser UI for `/reset-password` and `/accept-invitation`, Resend sender-domain verification/secrets, actual delivery testing, invitation expiry cleanup job, and independent review of account recovery policy. These changes remain on unmerged PR #2.

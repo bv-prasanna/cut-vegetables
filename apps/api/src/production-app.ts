@@ -35,6 +35,7 @@ import {createLoyaltyRoutes} from './loyalty-routes.js';
 import {createNotificationRoutes} from './notification-routes.js';
 import {createRefundRoutes} from './refund-routes.js';
 import {notifyOrganization} from './notification-service.js';
+import {createAccountLifecycleRoutes} from './account-lifecycle-routes.js';
 type Context={Variables:{userId:string;organizationId:string;roles:Role[];requestId:string;sessionId:string}};
 const loginSchema=z.object({email:z.string().email().max(254),password:z.string().min(1).max(1024),organizationId:z.string().uuid()});
 const orderSchema=z.object({
@@ -193,6 +194,7 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
   c.set('userId',q.rows[0].user_id);c.set('organizationId',q.rows[0].organization_id);c.set('roles',roles);c.set('sessionId',q.rows[0].session_id);
   await next();
  });
+ app.route('/',createAccountLifecycleRoutes(pool,clock));
  app.get('/v1/mfa/status',async c=>{
   const result=await pool.query<{enabled:boolean;backup_code_count:number}>(
    `SELECT enabled,cardinality(backup_code_hashes)::int AS backup_code_count

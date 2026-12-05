@@ -1,4 +1,4 @@
-import {afterAll,beforeAll,describe,expect,it} from 'vitest';
+import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
 import {Pool} from 'pg';
 import {createProductionApp} from './production-app.js';
 import {totpAt} from './mfa.js';
@@ -912,6 +912,55 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   const restoredLogin=await request('/auth/login','POST',{email:adminEmail,password:adminPassword,organizationId:producerOrg},'');
   expect(restoredLogin.status).toBe(200);
   adminToken=(await restoredLogin.json() as Login).accessToken;
+ });
+ it('password reset requests are generic, single-use and revoke every session',async()=>{
+  const oldEnv={RESEND_API_KEY:process.env.RESEND_API_KEY,EMAIL_FROM:process.env.EMAIL_FROM,PUBLIC_APP_URL:process.env.PUBLIC_APP_URL,NODE_ENV:process.env.NODE_ENV};
+  let mail:any;
+  process.env.RESEND_API_KEY='ci-resend-key';process.env.EMAIL_FROM='FreshPrep CI <no-reply@example.invalid>';process.env.PUBLIC_APP_URL='https://freshprep.example.invalid';process.env.NODE_ENV='test';
+  vi.stubGlobal('fetch',async(_url:unknown,init:RequestInit)=>{mail=JSON.parse(String(init.body));return new Response('{}',{status:200});});
+  try{
+   const requested=await request('/auth/password-reset/request','POST',{email:adminEmail},'');
+   expect(requested.status).toBe(202);expect(mail.to).toEqual([adminEmail]);
+   const link=String(mail.text).match(/https:\/\/\S+/)?.[0];expect(link).toBeTruthy();
+   const token=new URL(link!).searchParams.get('token');expect(token).toBeTruthy();
+   const completed=await request('/auth/password-reset/complete','POST',{token,newPassword:'FreshPrep-reset-password-2026!'},'');
+   expect(completed.status).toBe(200);
+   expect((await request('/auth/password-reset/complete','POST',{token,newPassword:'FreshPrep-replay-password-2026!'},'')).status).toBe(400);
+   expect((await request('/auth/login','POST',{email:adminEmail,password:adminPassword,organizationId:producerOrg},'')).status).toBe(401);
+   const login=await request('/auth/login','POST',{email:adminEmail,password:'FreshPrep-reset-password-2026!',organizationId:producerOrg},'');
+   expect(login.status).toBe(200);adminToken=(await login.json() as Login).accessToken;
+   const restored=await request('/v1/me/password','POST',{currentPassword:'FreshPrep-reset-password-2026!',newPassword:adminPassword});
+   expect(restored.status).toBe(200);
+   const restoreLogin=await request('/auth/login','POST',{email:adminEmail,password:adminPassword,organizationId:producerOrg},'');
+   expect(restoreLogin.status).toBe(200);adminToken=(await restoreLogin.json() as Login).accessToken;
+  }finally{
+   vi.unstubAllGlobals();
+   for(const [key,value] of Object.entries(oldEnv)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
+  }
+ });
+ it('creates tenant-scoped invitations, accepts once and prevents role escalation',async()=>{
+  const oldEnv={RESEND_API_KEY:process.env.RESEND_API_KEY,EMAIL_FROM:process.env.EMAIL_FROM,PUBLIC_APP_URL:process.env.PUBLIC_APP_URL,NODE_ENV:process.env.NODE_ENV};
+  let mail:any;
+  process.env.RESEND_API_KEY='ci-resend-key';process.env.EMAIL_FROM='FreshPrep CI <no-reply@example.invalid>';process.env.PUBLIC_APP_URL='https://freshprep.example.invalid';process.env.NODE_ENV='test';
+  vi.stubGlobal('fetch',async(_url:unknown,init:RequestInit)=>{mail=JSON.parse(String(init.body));return new Response('{}',{status:200});});
+  const invitedEmail='freshprep-ci-invite-'+Date.now()+'@example.invalid';
+  try{
+   const denied=await request('/v1/invitations','POST',{email:invitedEmail,role:'SUPERADMIN'});
+   expect(denied.status).toBe(403);
+   const created=await request('/v1/invitations','POST',{email:invitedEmail,role:'CUSTOMER_BUYER'});
+   expect(created.status).toBe(201);expect(mail.to).toEqual([invitedEmail]);
+   const link=String(mail.text).match(/https:\/\/\S+/)?.[0];expect(link).toBeTruthy();
+   const token=new URL(link!).searchParams.get('token');expect(token).toBeTruthy();
+   const accepted=await request('/auth/invitations/accept','POST',{token,password:'FreshPrep-invited-user-2026!'},'');
+   expect(accepted.status).toBe(200);
+   expect((await request('/auth/invitations/accept','POST',{token,password:'FreshPrep-invited-user-2026!'},'')).status).toBe(400);
+   const membership=await pool.query('SELECT m.role FROM memberships m JOIN users u ON u.id=m.user_id WHERE lower(u.email)=lower($1) AND m.organization_id=$2',[invitedEmail,producerOrg]);
+   expect(membership.rows).toEqual([{role:'CUSTOMER_BUYER'}]);
+   expect((await request('/v1/invitations','GET',undefined,customerToken)).status).toBe(403);
+  }finally{
+   vi.unstubAllGlobals();
+   for(const [key,value] of Object.entries(oldEnv)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
+  }
  });
  it('allows only Super Admin to revoke every active session in its organisation',async()=>{
   const customerDenied=await request('/v1/admin/sessions/revoke-all','POST',{},customerToken);

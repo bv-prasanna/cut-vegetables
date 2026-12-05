@@ -21,7 +21,7 @@ The percentages below are engineering estimates of implemented functionality, no
 | Module | Backend | Web FE | Mobile FE | Integration | Remaining critical work |
 |---|---:|---:|---:|---:|---|
 | Platform foundation, tenancy and DB | 90% | 85% | 80% | 90% | Tenant/role edge cases, operational observability, restore rehearsal |
-| Authentication and RBAC | 90% | 85% | 85% | 90% | Invitations, password reset, MFA, refresh/session lifecycle |
+| Authentication and RBAC | 90% | 85% | 85% | 90% | Refresh-token rotation; reset/invitation web UI and provider setup; account deactivation; session lifecycle |
 | Catalogue and SKU master | 85% | 85% | 85% | 85% | Real cut photographs, approved prices, full variant image/admin workflow |
 | Customer ordering and checkout | 90% | 85% | 85% | 90% | Order detail/reorder/cancel, quote/discount snapshots, customer UAT |
 | Delivery slots, cutoff, zones | 80% | 75% | 70% | 80% | Holiday/blackout admin, capacity by weight/route, exception approvals |
@@ -195,10 +195,19 @@ Latest full CI [run #457](https://github.com/bv-prasanna/cut-vegetables/actions/
 
 ### Remaining security and production blockers
 
-- Verified-email password reset and invitation lifecycle need a configured transactional email provider and verified sender/domain.
+- Password reset and invitation APIs are now implemented on PR #2. Remaining: Resend API key and verified sender/domain, HTTPS app URL, web reset/accept screens, real email delivery validation, refresh-token rotation and production security assurance.
 - Refresh-token rotation/reuse detection remains open; mobile uses short-lived memory-only access tokens pending an approved persistent-session design.
 - Audit retention, alerting and expanded role-change/privileged finance events remain open.
 - Independent penetration test, proxy/TLS/database network verification, backup/restore, monitoring, rollback and incident response evidence remain required.
 - Stage `MFA_ENFORCE_ROLES` only after all privileged accounts have enrolled and recovery policy is approved.
 
 The 98% score is still **not verified**: it must be calculated from the approved BRD/SRS v3 requirement-to-evidence matrix, not inferred from passing CI or test coverage.
+
+
+### Account lifecycle API work — PR #2 follow-up
+
+- `0026_account_lifecycle.sql`: reset token inventory, organisation invitation inventory and email verification timestamp.
+- Resend adapter requires `RESEND_API_KEY`, `EMAIL_FROM`, `PUBLIC_APP_URL`; missing configuration disables delivery safely.
+- Reset API: generic response, 30-minute digest-only one-time token, per-account request cap, atomic password update and revocation of all sessions/MFA challenges.
+- Invitation API: tenant-bound 48-hour digest-only token, allow-listed roles, ADMIN/SUPERADMIN grant restrictions, revocation/listing and one-time acceptance; new users set a 12+ character password.
+- PostgreSQL CI tests cover token replay, session revocation, role escalation and tenant denial. This code is pending CI and remains on PR #2. Web reset/accept screens and live provider verification remain open.

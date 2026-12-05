@@ -53,11 +53,11 @@ See [SECURITY_REVIEW.md](./SECURITY_REVIEW.md), [SECURITY_IMPLEMENTATION_PLAN.md
 
 PR [#2](https://github.com/bv-prasanna/cut-vegetables/pull/2) remains unmerged and does not change the main release gate. Latest full quality gate [run #457](https://github.com/bv-prasanna/cut-vegetables/actions/runs/47552524125) passed **7/7 jobs**: API/Web, PostgreSQL 16 integration, Expo mobile, Chromium browser UAT, npm dependency audit, Gitleaks and Semgrep.
 
-The branch includes trusted-proxy-aware PostgreSQL IP throttling; session inventory and revocation; append-only audit ledger and Super Admin search; TOTP MFA on web/mobile; password change; one-time recovery-code regeneration; dual-key MFA encryption rotation; and CI security gates. Migrations through `0025_security_audit_mfa_key_rotation.sql` must be applied before application deployment.
+The branch includes trusted-proxy-aware PostgreSQL IP throttling; session inventory and revocation; append-only audit ledger and Super Admin search; TOTP MFA on web/mobile; password change; one-time recovery-code regeneration; dual-key MFA encryption rotation; and CI security gates. Migrations through `0026_account_lifecycle.sql` must be applied before application deployment.
 
 ## Remaining security release blockers
 
-1. **Email account lifecycle:** verified-email password reset and invitation delivery are not implemented. Configure and verify a transactional email provider and sender domain before enabling these flows.
+1. **Email account lifecycle:** API flows are implemented on PR #2 (hashed one-time reset/invitation tokens, expiry, replay protection, tenant-scoped roles and session revocation). Configure Resend API key, verified `EMAIL_FROM` sender/domain and HTTPS `PUBLIC_APP_URL`; finish the web reset/accept screens and verify delivery in staging before enabling.
 2. **Session lifecycle:** refresh-token rotation/reuse detection remains open. Mobile access tokens are intentionally memory-only until a persistent-session design is approved.
 3. **Audit operations:** retention policy, alerting and broader role-change/privileged finance event coverage remain open.
 4. **MFA rollout:** MFA is opt-in by default. Do not enable `MFA_ENFORCE_ROLES=SUPERADMIN,ADMIN` until every affected account has enrolled and the recovery process is approved.
@@ -65,3 +65,8 @@ The branch includes trusted-proxy-aware PostgreSQL IP throttling; session invent
 6. **Independent assurance:** complete an independent penetration test and security review before public production use.
 
 The branch remains unmerged; all controls above are PR code and are not active on `main`.
+
+
+## Account lifecycle implementation follow-up
+
+PR #2 now includes migration `0026_account_lifecycle.sql`, Resend adapter and password-reset/invitation APIs. Password reset uses generic responses, three requests/account/hour, 30-minute tokens, atomic consumption and all-session revocation. Invitations are organisation-bound, 48-hour, digest-only and single-use; only approved roles can be granted. The email adapter is intentionally disabled until `RESEND_API_KEY`, `EMAIL_FROM` and `PUBLIC_APP_URL` are set. Browser UI, verified sender configuration and real delivery remain unverified. Do not treat API implementation as release approval.

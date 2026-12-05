@@ -66,7 +66,7 @@ Security implementation is on PR #2, branch `security/account-lifecycle-hardenin
 
 ### Still required
 
-- Verified-email password reset and invitations. These require a configured transactional email provider and verified sender/domain; no token-only or plaintext temporary-password workaround.
+- Verified-email password reset and organisation invitations are implemented on PR #2 with SHA-256-only token storage, 30-minute reset / 48-hour invitation expiry, atomic one-time consumption, tenant-scoped role assignment, session revocation on reset and generic recovery responses. Configure and verify Resend credentials/sender/domain before enabling delivery; UI completion remains pending.
 - Refresh-token rotation/reuse detection if the product requires persistent mobile sessions.
 - Audit retention, alerting, role-change and privileged finance event coverage.
 - Deterministic committed dependency lockfiles and dependency-update policy.
@@ -74,3 +74,13 @@ Security implementation is on PR #2, branch `security/account-lifecycle-hardenin
 - Final role policy approval and staged `MFA_ENFORCE_ROLES` activation after all existing privileged users enrol.
 
 
+
+
+## Account lifecycle implementation — PR #2 follow-up
+
+- Added migration `0026_account_lifecycle.sql` for password-reset token inventory, organisation invitations and `users.email_verified_at`.
+- Added Resend-backed transactional email adapter. It fails closed when `RESEND_API_KEY`, `EMAIL_FROM` or `PUBLIC_APP_URL` are missing; production action URLs require HTTPS and email HTML is escaped.
+- Added generic `POST /auth/password-reset/request` and atomic `POST /auth/password-reset/complete`. Tokens are random, stored only as SHA-256 digests, expire after 30 minutes, are single-use, limited to three requests per account/hour, and successful reset revokes all sessions and outstanding MFA challenges.
+- Added organisation-scoped `POST/GET/DELETE /v1/invitations` and public `POST /auth/invitations/accept`. Invitation tokens are digest-only, 48-hour, single-use; role grants are allow-listed, ADMIN cannot grant ADMIN/SUPERADMIN, and SUPERADMIN cannot grant SUPERADMIN. Existing accounts can accept a mailbox-verified invitation without changing their password; new accounts must set a 12+ character password.
+- Added unit checks for email configuration/link safety and PostgreSQL integration tests for reset replay/session revocation, invitation acceptance, role escalation denial and cross-tenant access denial.
+- Deployment remains blocked until the Resend sender domain is verified, secrets are provisioned, browser reset/accept screens are completed, and PostgreSQL CI passes on this commit.
