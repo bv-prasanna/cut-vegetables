@@ -861,6 +861,23 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   await expect(pool.query('UPDATE security_audit_events SET outcome=\'FAILURE\' WHERE id=$1',[id.rows[0].id])).rejects.toThrow(/append-only/);
   await expect(pool.query('DELETE FROM security_audit_events WHERE id=$1',[id.rows[0].id])).rejects.toThrow(/append-only/);
  });
+ it('changes passwords only after re-authentication and revokes all other sessions',async()=>{
+  expect((await request('/v1/me/password','POST',{currentPassword:'wrong-password',newPassword:'FreshPrep-new-password-2026!'})).status).toBe(401);
+  expect((await request('/v1/me/password','POST',{currentPassword:adminPassword,newPassword:adminPassword})).status).toBe(400);
+  const changed=await request('/v1/me/password','POST',{currentPassword:adminPassword,newPassword:'FreshPrep-new-password-2026!'});
+  expect(changed.status).toBe(200);
+  expect((await changed.json() as {ok:boolean;revokedOtherSessions:number}).ok).toBe(true);
+  expect((await request('/auth/login','POST',{email:adminEmail,password:adminPassword,organizationId:producerOrg},'')).status).toBe(401);
+  const newLogin=await request('/auth/login','POST',{email:adminEmail,password:'FreshPrep-new-password-2026!',organizationId:producerOrg},'');
+  expect(newLogin.status).toBe(200);
+  const newToken=(await newLogin.json() as Login).accessToken;
+  expect((await request('/v1/me','GET',undefined,newToken)).status).toBe(200);
+  const restored=await request('/v1/me/password','POST',{currentPassword:'FreshPrep-new-password-2026!',newPassword:adminPassword},newToken);
+  expect(restored.status).toBe(200);
+  const restoredLogin=await request('/auth/login','POST',{email:adminEmail,password:adminPassword,organizationId:producerOrg},'');
+  expect(restoredLogin.status).toBe(200);
+  adminToken=(await restoredLogin.json() as Login).accessToken;
+ });
  it('allows only Super Admin to revoke every active session in its organisation',async()=>{
   const customerDenied=await request('/v1/admin/sessions/revoke-all','POST',{},customerToken);
   expect(customerDenied.status).toBe(403);
