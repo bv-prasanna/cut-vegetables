@@ -11,7 +11,7 @@ import {orderDetailTotals,canCancelCustomerOrder} from './order-detail';
 import {actionChoicesForField,isActionChoiceField,emptyActionOptions,type ActionOptions,type ActionMutation} from './action-choices';
 import {todayInIndia} from './work-queue';
 import {backend,firstAllowedScreen,screenPermissions,sizeDescription,validateApiBase,
- type Session,type Identity,type CatalogueVariant,type Kitchen,type DeliverySlot,type Order,type StaffBoardRow} from './secure-api';
+ type Session,type Identity,type CatalogueVariant,type Kitchen,type DeliverySlot,type Order,type StaffBoardRow,type LoginResponse,isMfaChallenge} from './secure-api';
 
 type MobileOrderDetail={id:string;kitchen_name:string;slot_label:string;delivery_date:string;state:string;subtotal_paise:number|string;delivery_fee_paise:number|string;discount_paise:number|string;total_paise:number|string;items:{variant_id:string;grams:number|string;price_paise_per_kg:number|string;line_total_paise:number|string;sku:string;vegetable:string;preparation:string;size_kind:string;size_number:number|string|null;size_unit:string|null;size_label:string|null}[];packUnits:{id:string;label_code:string;net_grams:number|string;packed_at:string;use_by:string;batch_state:string}[];delivery:{delivery_status:string;run_status:string;received_by:string|null;proof_received_at:string|null;proof_note:string|null;completed_at:string|null}|null};
 type Fields=Record<string,string>;
@@ -92,6 +92,7 @@ function AuthenticatedMobile(){
  try{base=validateApiBase(baseConfig);}catch(e){baseError=e instanceof Error?e.message:'API not configured';}
  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[organizationId,setOrganizationId]=useState('');
  const [session,setSession]=useState<Session|null>(null),[identity,setIdentity]=useState<Identity|null>(null);
+ const [mfaChallengeToken,setMfaChallengeToken]=useState(''),[mfaCode,setMfaCode]=useState('');
  const [screen,setScreen]=useState('Home'),[loading,setLoading]=useState(false),[error,setError]=useState('');
  const [data,setData]=useState<unknown[]>([]),[date,setDate]=useState(todayInIndia());
  const [selectedOrderDetail,setSelectedOrderDetail]=useState<MobileOrderDetail|null>(null),[orderDetailLoading,setOrderDetailLoading]=useState(false),[orderDetailError,setOrderDetailError]=useState('');
@@ -149,15 +150,35 @@ function AuthenticatedMobile(){
    })();}}]
   );
  }
+ async function completeSignIn(login:Session){
+  const who=await backend<Identity>(base,'/v1/me',login.accessToken);
+  setSession(login);setIdentity(who);setScreen(firstAllowedScreen(who.roles));
+  setPassword('');setMfaCode('');setMfaChallengeToken('');
+ }
  async function login(){
   if(!base)return;
   setLoading(true);setError('');
   try{
-   const login=await backend<Session>(base,'/auth/login',undefined,'POST',{email:email.trim(),password,organizationId:organizationId.trim()});
-   const who=await backend<Identity>(base,'/v1/me',login.accessToken);
-   setSession(login);setIdentity(who);setScreen(firstAllowedScreen(who.roles));setPassword('');
+   const response=await backend<LoginResponse>(base,'/auth/login',undefined,'POST',{email:email.trim(),password,organizationId:organizationId.trim()});
+   if(isMfaChallenge(response)){
+    setMfaChallengeToken(response.challengeToken);setMfaCode('');setPassword('');
+    return;
+   }
+   await completeSignIn(response);
   }catch(e){setError(e instanceof Error?e.message:'Unable to authenticate');}
   finally{setLoading(false);}
+ }
+ async function verifyMfa(){
+  if(!base||!mfaChallengeToken)return;
+  setLoading(true);setError('');
+  try{
+   const login=await backend<Session>(base,'/auth/mfa/verify',undefined,'POST',{challengeToken:mfaChallengeToken,code:mfaCode.trim()});
+   await completeSignIn(login);
+  }catch(e){setError(e instanceof Error?e.message:'Unable to verify MFA code');}
+  finally{setLoading(false);}
+ }
+ function cancelMfa(){
+  setMfaChallengeToken('');setMfaCode('');setPassword('');setError('');
  }
  async function logout(){
   const token=session?.accessToken;orderIntent.current=null;setSession(null);setIdentity(null);setData([]);setSelectedOrderDetail(null);setOrderDetailError('');setActionOptions(emptyActionOptions);setCart({});setPassword('');
@@ -358,13 +379,23 @@ function AuthenticatedMobile(){
  const action:Mutation=ops.includes(operation)?operation:(ops[0]??'BATCH');
  if(!base)return <SafeAreaView style={styles.safe}><View style={styles.content}><Text style={styles.heading}>FreshPrep requires secure API configuration</Text><Text style={styles.error}>{baseError}</Text><Text style={styles.muted}>Set EXPO_PUBLIC_API_URL to an HTTPS backend and rebuild the mobile app. Demo access is disabled.</Text></View></SafeAreaView>;
  if(!session||!identity)return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.content}>
-  <Text style={styles.brand}>❧ FreshPrep Veggies</Text><Text style={styles.heading}>Secure sign in</Text>
-  <Text style={styles.muted}>One application for customers, procurement, cutters, QC, packing and delivery. Permissions come from the server.</Text>
-  <Input title="Account email" value={email} onChange={setEmail}/>
-  <Input title="Password" value={password} onChange={setPassword} secret/>
-  <Input title="Organisation UUID" value={organizationId} onChange={setOrganizationId}/>
-  {Boolean(error)&&<Text style={styles.error}>{error}</Text>}
-  <Btn text={loading?'Signing in…':'Sign in with JWT'} disabled={loading} onPress={()=>void login()}/>
+  <Text style={styles.brand}>❧ FreshPrep Veggies</Text>
+  {mfaChallengeToken?<>
+   <Text style={styles.heading}>Verify your identity</Text>
+   <Text style={styles.muted}>Enter the six-digit authenticator code or a one-time recovery code. This challenge expires shortly.</Text>
+   <Input title="Authenticator or recovery code" value={mfaCode} onChange={setMfaCode}/>
+   {Boolean(error)&&<Text style={styles.error}>{error}</Text>}
+   <Btn text={loading?'Verifying…':'Verify and continue'} disabled={loading||mfaCode.trim().length<6} onPress={()=>void verifyMfa()}/>
+   <Btn text="Back to sign in" secondary disabled={loading} onPress={cancelMfa}/>
+  </>:<>
+   <Text style={styles.heading}>Secure sign in</Text>
+   <Text style={styles.muted}>One application for customers, procurement, cutters, QC, packing and delivery. Permissions come from the server.</Text>
+   <Input title="Account email" value={email} onChange={setEmail}/>
+   <Input title="Password" value={password} onChange={setPassword} secret/>
+   <Input title="Organisation UUID" value={organizationId} onChange={setOrganizationId}/>
+   {Boolean(error)&&<Text style={styles.error}>{error}</Text>}
+   <Btn text={loading?'Signing in…':'Sign in with JWT'} disabled={loading} onPress={()=>void login()}/>
+  </>}
   <Text style={styles.muted}>For security, the access token remains in memory. The app will require a fresh sign-in when reopened.</Text>
  </ScrollView></SafeAreaView>;
  return <SafeAreaView style={styles.safe}><StatusBar barStyle="dark-content"/>

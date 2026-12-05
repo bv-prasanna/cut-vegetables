@@ -2,6 +2,15 @@
  * Do not fall back to /dev endpoints or persist bearer tokens in AsyncStorage.
  */
 export type Session={accessToken:string;expiresInSeconds:number};
+export type MfaChallenge={mfaRequired:true;challengeToken:string;expiresInSeconds:number};
+export type LoginResponse=Session|MfaChallenge;
+export function isMfaChallenge(value:unknown):value is MfaChallenge{
+ if(!value||typeof value!=='object')return false;
+ const candidate=value as Record<string,unknown>;
+ return candidate.mfaRequired===true&&typeof candidate.challengeToken==='string'
+  &&candidate.challengeToken.length>=32&&candidate.challengeToken.length<=200
+  &&typeof candidate.expiresInSeconds==='number'&&candidate.expiresInSeconds>0&&candidate.expiresInSeconds<=300;
+}
 export type Identity={userId:string;organizationId:string;roles:string[]};
 export type CatalogueVariant={
  id:string;sku:string;vegetable:string;preparation:string;
@@ -56,7 +65,7 @@ export function nextQuantity(current:number,minimum:number,increment:number,sign
  return current<=minimum?0:Math.max(minimum,current-increment);
 }
 export function mobileStatusMessage(status:number,path:string,serverMessage:unknown):string{
- if(status===401)return path==='/auth/login'?'Email, password or organisation ID is incorrect.':'Session expired. Sign in again.';
+ if(status===401){if(path==='/auth/login')return 'Email, password or organisation ID is incorrect.';if(path==='/auth/mfa/verify')return 'Authenticator or recovery code is incorrect or expired.';return 'Session expired. Sign in again.';}
  if(status===403)return 'Your account does not have permission to perform this action.';
  if(status===429)return 'Too many attempts. Please try again later.';
  if(status===404)return 'This record is unavailable. Refresh and try again.';

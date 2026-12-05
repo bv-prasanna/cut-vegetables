@@ -23,6 +23,9 @@ async function mockApi(page:Page,roles:string[]|null){
   if(p==='/v1/me')return ok({userId:'11111111-1111-4111-8111-111111111111',organizationId:ORG,roles});
   if(p==='/v1/admin/overview')return ok({staff:2,activeKitchens:1,ordersByState:[]});
   if(p==='/v1/admin/staff')return ok([{id:'a',email:'team@freshprep.test',roles:['OPERATOR'],active:true}]);
+  if(p==='/v1/invitations'&&req.method()==='GET')return ok({invitations:[]});
+  if(p==='/v1/invitations'&&req.method()==='POST')return ok({id:'inv-1',email:'new@freshprep.test',role:'OPERATOR',expiresInHours:48},201);
+  if(p.startsWith('/v1/invitations/')&&req.method()==='DELETE')return ok({ok:true});
   if(p==='/v1/admin/customers')return ok([{kitchen_id:KITCHEN,kitchen_name:'Commercial Kitchen',organization_name:'UAT Client',address:'Bengaluru test address',zone_code:'BENGALURU_TEST'}]);
   if(p==='/v1/admin/contracts/customers')return ok([]);
   if(p==='/v1/admin/contracts')return ok([]);
@@ -139,7 +142,7 @@ test('admin: dashboard, staff, customers, catalogue and slots all mount without 
  await expect(page.getByText('Database connected')).toHaveCount(0);
  await page.screenshot({path:info.outputPath('admin-dashboard.png'),fullPage:true});
  await page.getByRole('navigation',{name:'Workspace navigation'}).getByRole('button',{name:/Team management|Staff/}).click();
- await expect(page.getByRole('heading',{name:'Create staff account'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Invite staff member'})).toBeVisible();
  await page.getByRole('navigation',{name:'Workspace navigation'}).getByRole('button',{name:/Customer network|Customers/}).click();
  await expect(page.getByRole('heading',{name:'Onboard a customer kitchen'})).toBeVisible();
  await page.getByRole('navigation',{name:'Workspace navigation'}).getByRole('button',{name:'Catalogue'}).click();

@@ -21,7 +21,7 @@ The percentages below are engineering estimates of implemented functionality, no
 | Module | Backend | Web FE | Mobile FE | Integration | Remaining critical work |
 |---|---:|---:|---:|---:|---|
 | Platform foundation, tenancy and DB | 90% | 85% | 80% | 90% | Tenant/role edge cases, operational observability, restore rehearsal |
-| Authentication and RBAC | 90% | 85% | 85% | 90% | Invitations, password reset, MFA, refresh/session lifecycle |
+| Authentication and RBAC | 90% | 85% | 85% | 90% | Refresh-token rotation; reset/invitation web UI and provider setup; account deactivation; session lifecycle |
 | Catalogue and SKU master | 85% | 85% | 85% | 85% | Real cut photographs, approved prices, full variant image/admin workflow |
 | Customer ordering and checkout | 90% | 85% | 85% | 90% | Order detail/reorder/cancel, quote/discount snapshots, customer UAT |
 | Delivery slots, cutoff, zones | 80% | 75% | 70% | 80% | Holiday/blackout admin, capacity by weight/route, exception approvals |
@@ -126,3 +126,108 @@ Latest UAT Quality Gate run [#390](https://github.com/bv-prasanna/cut-vegetables
 | Mobile | 8 passed | 48 | 0 | 28.24% | 90.99% | 85.71% | 28.24% |
 
 Coverage is measured automated-code coverage, not BRD requirement completion. In particular, mobile line coverage and web function coverage remain low; do not infer 98% product completion from a green CI run. The overall BRD estimate above remains the historical 24 November estimate until a fresh requirement-by-requirement traceability review is completed.
+
+
+---
+
+## Current baseline reconciliation — 5 December 2026
+
+**Main baseline:** `c83eea8191c658820733cade36713b3d0e41c315`  
+**Code quality evidence:** [UAT Quality Gate #390](https://github.com/bv-prasanna/cut-vegetables/actions/runs/47535188205), 4/4 jobs passed. Documentation follow-up [#391](https://github.com/bv-prasanna/cut-vegetables/actions/runs/47535372945), 4/4 jobs passed.
+
+### Measured test baseline
+
+| Area | Tests passed | Skipped | Line coverage | Branch coverage | Function coverage |
+|---|---:|---:|---:|---:|---:|
+| API | 160 | 17 | 50.47% | 66.76% | 68.53% |
+| Web | 55 | 0 | 61.61% | 72.78% | 26.46% |
+| Mobile | 48 | 0 | 28.24% | 90.99% | 85.71% |
+
+The test counts and coverage above are from the last fully verified code run on main. Do not treat them as the result of the security branch. Coverage is not BRD requirement completion.
+
+### Requirements areas with implementation evidence
+
+The repository contains implementation and automated evidence for the following major workflow areas: multi-tenant accounts and role-based access; catalogue variants and contract pricing; customer checkout and order detail; recurring schedules and occurrence generation; procurement, raw lots, production, yield reconciliation, QC/rework, packing and traceability; dispatch and delivery exceptions; support cases and replacement fulfilment; provisional finance invoices, receipts, allocations, credit notes and manually recorded refunds; approved offers and loyalty ledger; in-app notification inbox/preferences; staff workboards and customer web/mobile workflows.
+
+This is a capability inventory, not a claim that every BRD acceptance criterion in these modules is complete. Exact field-level, exception, accessibility and physical-operation acceptance still requires traceability and UAT.
+
+### Known requirement and release gaps
+
+- Account lifecycle: MFA, password reset/change, invitation, refresh-token rotation, session inventory and admin revoke-all.
+- Security assurance: shared IP abuse controls, complete security audit events, dependency/static/secret scanning, independent penetration testing and verified production infrastructure controls.
+- Customer communications: email, SMS and push delivery providers are not connected.
+- Finance: GST/tax invoice configuration and real payment/refund settlement integrations are not approved/connected.
+- Operations: cold-chain/temperature evidence, physical label scanning/printing, supplier quality and full recall UAT require further work.
+- Reliability: live recurring scheduler secrets/execution, blocked-occurrence alerting, backup/restore and rollback rehearsal need operational evidence.
+- Mobile: secure storage, signed Android release and physical device testing are outstanding.
+- Business approvals: real price book, zones, cut-size tolerance, packaging, substitution/return policies, credit terms and tax rules remain to be signed off.
+
+### Security branch follow-up (pending merge)
+
+PR [#2 — Security hardening](https://github.com/bv-prasanna/cut-vegetables/pull/2) adds trusted-proxy-aware client IP resolution, PostgreSQL-backed IP login throttling, tests, dependency audit, Gitleaks and Semgrep gates. The first audit run detected vulnerable dependency trees; root dependency upgrades were applied, and mobile transitive dependency overrides are under verification. The PR is not complete until the latest run passes all jobs and findings are triaged.
+
+### 98% acceptance measurement rule
+
+A defensible 98% score must be calculated from an approved, versioned requirement-to-evidence matrix:
+1. Assign each BRD/SRS requirement a stable ID and measurable acceptance criteria.
+2. Link every criterion to implementation route/screen/schema and automated test(s).
+3. Record automated test result, manual UAT evidence, owner and business sign-off.
+4. Count only accepted criteria as complete; mark blocked/pending/partial explicitly.
+5. Exclude unapproved commercial policy and unverified infrastructure from completed scope.
+6. Recalculate after each release candidate; do not infer a score from test coverage, commit count or green CI.
+
+**Current honest status:** feature breadth is substantial, but a verified numeric percentage against all BRD v3 criteria has not yet been established. FreshPrep remains a private staging candidate, not a production-approved service.
+
+
+### Latest security work batch — PR #2 (not merged)
+
+The security branch now includes:
+- Trusted-proxy-aware client IP resolution and PostgreSQL-backed 20/minute IP throttling.
+- Session inventory, individual revocation, revoke-others and Super Admin organisation-wide revocation.
+- Append-only security audit ledger with hashed IP/user-agent metadata, login/session/MFA/password events and Super Admin organisation-scoped search.
+- TOTP MFA with protected management routes, replay prevention, five-minute challenges, hashed one-time recovery codes and recovery-code regeneration.
+- Web and mobile MFA login challenge UX. Mobile access tokens remain memory-only.
+- Re-authenticated password change and other-session revocation.
+- Dual-key MFA encryption-key rotation command, audit event and operator runbook.
+- npm audit, Gitleaks and Semgrep security gates.
+
+Latest full CI [run #457](https://github.com/bv-prasanna/cut-vegetables/actions/runs/47552524125) passed 7/7 jobs. The code remains on PR #2 and is not active on `main`.
+
+### Remaining security and production blockers
+
+- Password reset and invitation APIs are now implemented on PR #2. Remaining: Resend API key and verified sender/domain, HTTPS app URL, web reset/accept screens, real email delivery validation, refresh-token rotation and production security assurance.
+- Refresh-token rotation/reuse detection remains open; mobile uses short-lived memory-only access tokens pending an approved persistent-session design.
+- Audit retention, alerting and expanded role-change/privileged finance events remain open.
+- Independent penetration test, proxy/TLS/database network verification, backup/restore, monitoring, rollback and incident response evidence remain required.
+- Stage `MFA_ENFORCE_ROLES` only after all privileged accounts have enrolled and recovery policy is approved.
+
+The 98% score is still **not verified**: it must be calculated from the approved BRD/SRS v3 requirement-to-evidence matrix, not inferred from passing CI or test coverage.
+
+
+### Account lifecycle API work — PR #2 follow-up
+
+- `0026_account_lifecycle.sql`: reset token inventory, organisation invitation inventory and email verification timestamp.
+- Resend adapter requires `RESEND_API_KEY`, `EMAIL_FROM`, `PUBLIC_APP_URL`; missing configuration disables delivery safely.
+- Reset API: generic response, 30-minute digest-only one-time token, per-account request cap, atomic password update and revocation of all sessions/MFA challenges.
+- Invitation API: tenant-bound 48-hour digest-only token, allow-listed roles, ADMIN/SUPERADMIN grant restrictions, revocation/listing and one-time acceptance; new users set a 12+ character password.
+- PostgreSQL CI tests cover token replay, session revocation, role escalation and tenant denial. This code passed full quality gate #467 (7/7) and remains on PR #2. Web reset/accept screens and live provider verification remain open.
+
+
+### Privileged account-role audit follow-up — PR #2
+
+Added `PATCH /v1/admin/staff/:userId/roles`, transactional USER_ROLE_CHANGED audit, transactional staff/customer creation audit, role-grant allow-list, no self-role change and last-active-Super-Admin protection. Migration `0027_security_audit_role_changes.sql` and PostgreSQL negative tests are included. Full CI for this code batch is pending; no 98% completion claim is made.
+
+
+### Account lifecycle UX verification
+
+Password reset and invitation web flows plus staff invitation/revocation UI are implemented. UAT quality gate #475 passed 7/7 on commit e23ee1edd3b72d79be888fc2c854f0ffaad1442a. Live email provider validation and manual acceptance remain open; overall 98% is not yet established.
+
+
+### Team Management role editor
+
+Invitation create/list/revoke and staff role editing are implemented with tenant scope, role grant restrictions and transactional audit. UAT quality gate #477 passed 7/7. Remaining permission/IDOR criteria and privileged finance audit coverage still need closure; overall 98% is not established.
+
+
+### Privileged finance audit controls
+
+Added transactional security audit events for invoice creation, payment receipt, credit-note drafting/approval and refund request/status changes; migration 0028 and PostgreSQL assertions cover the six event types. UAT quality gate #479 passed 7/7. GST, payment settlement/reconciliation and finance policy approvals remain partial; 98% is not established.

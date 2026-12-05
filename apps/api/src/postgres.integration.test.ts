@@ -1,6 +1,9 @@
-import {afterAll,beforeAll,describe,expect,it} from 'vitest';
+import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
 import {Pool} from 'pg';
 import {createProductionApp} from './production-app.js';
+import {totpAt} from './mfa.js';
+import {passwordMatches} from './security.js';
+import {verifyJwt} from './jwt-auth.js';
 
 /** Real PostgreSQL lifecycle test. CI starts a disposable PostgreSQL 16 service,
  * runs numbered migrations, bootstraps the admin, and inserts demo catalogue.
@@ -11,6 +14,7 @@ const suite=enabled?describe:describe.skip;
 const secret='freshprep-ci-isolated-jwt-key-at-least-32-chars-long-123456';
 const adminEmail='freshprep-ci-admin@example.invalid';
 const adminPassword='CI-only-password-never-use-in-prod-123!';
+const mfaKey='freshprep-ci-mfa-encryption-key-32-bytes-minimum';
 type Login={accessToken:string};
 type Created={organizationId:string;kitchenId:string};
 suite('real PostgreSQL UAT and negative flows',()=>{
@@ -27,6 +31,7 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   },body:body?JSON.stringify(body):undefined});
  beforeAll(async()=>{
   if(!process.env.DATABASE_URL)throw Error('DATABASE_URL required for PostgreSQL integration');
+  process.env.MFA_ENCRYPTION_KEY=mfaKey;
   pool=new Pool({connectionString:process.env.DATABASE_URL,max:5});
   await pool.query('SELECT 1');
   app=createProductionApp(pool,()=>new Date(),secret);
@@ -49,6 +54,102 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   const products=await cat.json() as {id:string;minimum_grams:number;increment_grams:number;price_paise_per_kg:number}[];
   expect(products.length).toBeGreaterThanOrEqual(100);
   variantId=products[0].id;grams=products[0].minimum_grams;basePrice=products[0].price_paise_per_kg;minimumGrams=products[0].minimum_grams;incrementGrams=products[0].increment_grams;quoteVariantId=products[1].id;quoteGrams=products[1].minimum_grams;quoteBasePrice=products[1].price_paise_per_kg;quoteMinimum=products[1].minimum_grams;quoteIncrement=products[1].increment_grams;
+ });
+ it('lists sessions, revokes selected sessions and revokes other sessions safely',async()=>{
+  const first=await request('/v1/sessions');
+  expect(first.status).toBe(200);
+  const initial=await first.json() as {id:string;current:boolean;active:boolean}[];
+  expect(initial.some(s=>s.current&&s.active)).toBe(true);
+  const secondLogin=await request('/auth/login','POST',{
+   email:adminEmail,password:adminPassword,organizationId:producerOrg
+  },'');
+  expect(secondLogin.status).toBe(200);
+  const secondToken=(await secondLogin.json() as Login).accessToken;
+  const afterSecond=await request('/v1/sessions');
+  const rows=await afterSecond.json() as {id:string;current:boolean;active:boolean}[];
+  expect(rows.filter(s=>s.active).length).toBeGreaterThanOrEqual(2);
+  const revokedOthers=await request('/v1/sessions/revoke-others','POST',{});
+  expect(revokedOthers.status).toBe(200);
+  expect((await revokedOthers.json() as {revokedCount:number}).revokedCount).toBeGreaterThanOrEqual(1);
+  expect((await request('/v1/me','GET',undefined,secondToken)).status).toBe(401);
+  expect((await request('/v1/me')).status).toBe(200);
+  const thirdLogin=await request('/auth/login','POST',{
+   email:adminEmail,password:adminPassword,organizationId:producerOrg
+  },'');
+  const thirdToken=(await thirdLogin.json() as Login).accessToken;
+  const thirdSessions=await request('/v1/sessions','GET',undefined,thirdToken);
+  const third= (await thirdSessions.json() as {id:string;current:boolean}[]).find(s=>s.current);
+  expect(third).toBeTruthy();
+  const deleted=await request('/v1/sessions/'+third!.id,'DELETE',undefined,adminToken);
+  expect(deleted.status).toBe(200);
+  expect((await request('/v1/me','GET',undefined,thirdToken)).status).toBe(401);
+ });
+ it('enrols TOTP MFA, verifies login challenges, consumes recovery codes and disables MFA safely',async()=>{
+  const originalRequiredRoles=process.env.MFA_ENFORCE_ROLES;
+  process.env.MFA_ENFORCE_ROLES='SUPERADMIN';
+  const blockedUntilEnrolled=await request('/auth/login','POST',{email:adminEmail,password:adminPassword,organizationId:producerOrg},'');
+  expect(blockedUntilEnrolled.status).toBe(403);
+  if(originalRequiredRoles===undefined)delete process.env.MFA_ENFORCE_ROLES;else process.env.MFA_ENFORCE_ROLES=originalRequiredRoles;
+  const identity=await request('/v1/me');
+  const identityBody=await identity.json() as {userId:string};
+  const passwordRow=await pool.query<{password_hash:string}>('SELECT password_hash FROM users WHERE id=$1',[identityBody.userId]);
+  expect(passwordRow.rowCount).toBe(1);
+  expect(passwordMatches(adminPassword,passwordRow.rows[0].password_hash)).toBe(true);
+  const status=await request('/v1/mfa/status');
+  expect(status.status).toBe(200);
+  expect(await status.json()).toMatchObject({enabled:false,remainingBackupCodes:0});
+  expect((await request('/v1/mfa/enrol','POST',{password:'wrong-password'})).status).toBe(401);
+  const enrollment=await request('/v1/mfa/enrol','POST',{password:adminPassword});
+  expect(enrollment.status,await enrollment.clone().text()).toBe(200);
+  const setup=await enrollment.json() as {secret:string;otpauthUri:string};
+  expect(setup.otpauthUri).toContain('otpauth://totp/');
+  const confirmed=await request('/v1/mfa/confirm','POST',{code:totpAt(setup.secret,new Date()).code});
+  expect(confirmed.status).toBe(200);
+  const initialBackup=(await confirmed.json() as {enabled:boolean;backupCodes:string[]});
+  expect(initialBackup.enabled).toBe(true);expect(initialBackup.backupCodes).toHaveLength(10);
+  const badRegeneration=await request('/v1/mfa/recovery-codes/regenerate','POST',{password:'wrong-password',code:initialBackup.backupCodes[0]});
+  expect(badRegeneration.status).toBe(401);
+  const regenerated=await request('/v1/mfa/recovery-codes/regenerate','POST',{password:adminPassword,code:initialBackup.backupCodes[0]});
+  expect(regenerated.status,await regenerated.clone().text()).toBe(200);
+  const backup=await regenerated.json() as {backupCodes:string[];remainingBackupCodes:number};
+  expect(backup.backupCodes).toHaveLength(10);expect(backup.remainingBackupCodes).toBe(10);
+  expect((await request('/v1/mfa/recovery-codes/regenerate','POST',{password:adminPassword,code:initialBackup.backupCodes[0]})).status).toBe(401);
+  await expect((await request('/v1/mfa/status')).json()).resolves.toMatchObject({enabled:true,remainingBackupCodes:10});
+  const login=await request('/auth/login','POST',{email:adminEmail,password:adminPassword,organizationId:producerOrg},'');
+  expect(login.status).toBe(202);
+  const challenge=(await login.json() as {mfaRequired:boolean;challengeToken:string});
+  expect(challenge.mfaRequired).toBe(true);
+  const verified=await request('/auth/mfa/verify','POST',{challengeToken:challenge.challengeToken,code:totpAt(setup.secret,new Date(Date.now()+30_000)).code},'');
+  expect(verified.status).toBe(200);
+  const verifiedBody=await verified.json() as Login;
+  const verifiedToken=verifiedBody.accessToken;
+  expect(typeof verifiedToken).toBe('string');
+  expect(verifiedToken.split('.')).toHaveLength(3);
+  const payload=JSON.parse(Buffer.from(verifiedToken.split('.')[1],'base64url').toString('utf8')) as Record<string,unknown>;
+  const verifiedClaims=await verifyJwt(verifiedToken,secret,new Date());
+  expect(verifiedClaims,JSON.stringify({payload,tokenLength:verifiedToken.length})).not.toBeNull();
+  const persistedSession=await pool.query('SELECT session_id,token_hash,revoked_at,expires_at FROM auth_sessions WHERE token_hash=$1',[verifiedClaims!.sessionHash]);
+  expect(persistedSession.rowCount).toBe(1);
+  expect(persistedSession.rows[0].revoked_at).toBeNull();
+  expect((await request('/v1/me','GET',undefined,verifiedToken)).status).toBe(200);
+  expect((await request('/auth/mfa/verify','POST',{challengeToken:challenge.challengeToken,code:totpAt(setup.secret,new Date()).code},'')).status).toBe(401);
+  const lockedLogin=await request('/auth/login','POST',{email:adminEmail,password:adminPassword,organizationId:producerOrg},'');
+  const lockedChallenge=(await lockedLogin.json() as {challengeToken:string}).challengeToken;
+  for(let attempt=0;attempt<5;attempt++){
+   expect((await request('/auth/mfa/verify','POST',{challengeToken:lockedChallenge,code:'invalid-code'},'')).status).toBe(401);
+  }
+  expect((await request('/auth/mfa/verify','POST',{challengeToken:lockedChallenge,code:'invalid-code'},'')).status).toBe(401);
+  const backupLogin=await request('/auth/login','POST',{email:adminEmail,password:adminPassword,organizationId:producerOrg},'');
+  const backupChallenge=(await backupLogin.json() as {challengeToken:string}).challengeToken;
+  const backupVerified=await request('/auth/mfa/verify','POST',{challengeToken:backupChallenge,code:backup.backupCodes[0]},'');
+  expect(backupVerified.status).toBe(200);
+  const backupToken=(await backupVerified.json() as Login).accessToken;
+  expect((await request('/v1/me','GET',undefined,backupToken)).status).toBe(200);
+  const disabled=await request('/v1/mfa/disable','POST',{password:adminPassword,code:backup.backupCodes[0]});
+  expect(disabled.status).toBe(401);
+  const disabledWithUnusedRecovery=await request('/v1/mfa/disable','POST',{password:adminPassword,code:backup.backupCodes[1]});
+  expect(disabledWithUnusedRecovery.status).toBe(200);
+  expect(await (await request('/v1/mfa/status')).json()).toMatchObject({enabled:false,remainingBackupCodes:0});
  });
  it('rejects untrusted role header and unauthorised endpoints',async()=>{
   expect((await app.request('/v1/admin/staff',{headers:{'x-role':'SUPERADMIN'}})).status).toBe(401);
@@ -690,6 +791,9 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   expect(issued.status).toBe(200);
   const summary=await request('/v1/finance/summary','GET',undefined,financeToken);
   expect(summary.status).toBe(200);
+  const financeAudit=await pool.query('SELECT event_type FROM security_audit_events WHERE organization_id=$1 AND event_type LIKE \'FINANCE_%\'',[producerOrg]);
+  const financeEvents=new Set(financeAudit.rows.map(row=>row.event_type));
+  for(const eventType of ['FINANCE_INVOICE_PROVISIONAL_CREATED','FINANCE_RECEIPT_RECORDED','FINANCE_CREDIT_NOTE_DRAFTED','FINANCE_CREDIT_NOTE_APPROVED','FINANCE_REFUND_REQUESTED','FINANCE_REFUND_STATUS_CHANGED'])expect(financeEvents.has(eventType)).toBe(true);
  });
  it('exposes permission-scoped action selectors and keeps driver data assigned-only',async()=>{
   const adminOptions=await request('/v1/ops/action-options');
@@ -768,5 +872,121 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   // the dashboard feed is intentionally limited to the latest 12 events.
   expect(report.recentEvents.length).toBeGreaterThan(0);
   expect((await request('/v1/admin/insights','GET',undefined,customerToken)).status).toBe(403);
+ });
+
+ it('records security events and prevents audit history mutation',async()=>{
+  const events=await pool.query<{event_type:string;outcome:string;source_ip_hash:string|null;details:Record<string,unknown>}>(
+   `SELECT event_type,outcome,source_ip_hash,details FROM security_audit_events
+    WHERE actor_user_id=(SELECT id FROM users WHERE lower(email)=lower($1))
+    ORDER BY created_at DESC`,[adminEmail]
+  );
+  expect(events.rows.some(row=>row.event_type==='LOGIN_SUCCEEDED'&&row.outcome==='SUCCESS')).toBe(true);
+  expect(events.rows.some(row=>row.event_type==='SESSION_CREATED')).toBe(true);
+  expect(events.rows.some(row=>row.event_type==='SESSIONS_REVOKED_OTHERS')).toBe(true);
+  const id=await pool.query<{id:string}>('SELECT id FROM security_audit_events ORDER BY created_at DESC LIMIT 1');
+  await expect(pool.query('UPDATE security_audit_events SET outcome=\'FAILURE\' WHERE id=$1',[id.rows[0].id])).rejects.toThrow(/append-only/);
+  await expect(pool.query('DELETE FROM security_audit_events WHERE id=$1',[id.rows[0].id])).rejects.toThrow(/append-only/);
+ });
+ it('exposes paginated organisation-scoped audit events only to Super Admin',async()=>{
+  const first=await request('/v1/admin/security-events?limit=1');
+  expect(first.status).toBe(200);
+  const page=await first.json() as {events:{event_type:string}[];hasMore:boolean;nextCursor:string|null};
+  expect(page.events).toHaveLength(1);expect(page.hasMore).toBe(true);expect(page.nextCursor).toBeTruthy();
+  expect((await request('/v1/admin/security-events?limit=101')).status).toBe(400);
+  expect((await request('/v1/admin/security-events?eventType=NOT_A_REAL_EVENT')).status).toBe(400);
+  expect((await request('/v1/admin/security-events?cursor=not-base64-json')).status).toBe(400);
+  const next=await request('/v1/admin/security-events?limit=1&cursor='+encodeURIComponent(page.nextCursor!));
+  expect(next.status).toBe(200);
+  expect((await request('/v1/admin/security-events?limit=5','GET',undefined,customerToken)).status).toBe(403);
+ });
+ it('changes passwords only after re-authentication and revokes all other sessions',async()=>{
+  expect((await request('/v1/me/password','POST',{currentPassword:'wrong-password',newPassword:'FreshPrep-new-password-2026!'})).status).toBe(401);
+  expect((await request('/v1/me/password','POST',{currentPassword:adminPassword,newPassword:adminPassword})).status).toBe(400);
+  const changed=await request('/v1/me/password','POST',{currentPassword:adminPassword,newPassword:'FreshPrep-new-password-2026!'});
+  expect(changed.status).toBe(200);
+  expect((await changed.json() as {ok:boolean;revokedOtherSessions:number}).ok).toBe(true);
+  expect((await request('/auth/login','POST',{email:adminEmail,password:adminPassword,organizationId:producerOrg},'')).status).toBe(401);
+  const newLogin=await request('/auth/login','POST',{email:adminEmail,password:'FreshPrep-new-password-2026!',organizationId:producerOrg},'');
+  expect(newLogin.status).toBe(200);
+  const newToken=(await newLogin.json() as Login).accessToken;
+  expect((await request('/v1/me','GET',undefined,newToken)).status).toBe(200);
+  const restored=await request('/v1/me/password','POST',{currentPassword:'FreshPrep-new-password-2026!',newPassword:adminPassword},newToken);
+  expect(restored.status).toBe(200);
+  const restoredLogin=await request('/auth/login','POST',{email:adminEmail,password:adminPassword,organizationId:producerOrg},'');
+  expect(restoredLogin.status).toBe(200);
+  adminToken=(await restoredLogin.json() as Login).accessToken;
+ });
+ it('password reset requests are generic, single-use and revoke every session',async()=>{
+  const oldEnv={RESEND_API_KEY:process.env.RESEND_API_KEY,EMAIL_FROM:process.env.EMAIL_FROM,PUBLIC_APP_URL:process.env.PUBLIC_APP_URL,NODE_ENV:process.env.NODE_ENV};
+  let mail:any;
+  process.env.RESEND_API_KEY='ci-resend-key';process.env.EMAIL_FROM='FreshPrep CI <no-reply@example.invalid>';process.env.PUBLIC_APP_URL='https://freshprep.example.invalid';process.env.NODE_ENV='test';
+  vi.stubGlobal('fetch',async(_url:unknown,init:RequestInit)=>{mail=JSON.parse(String(init.body));return new Response('{}',{status:200});});
+  try{
+   const requested=await request('/auth/password-reset/request','POST',{email:adminEmail},'');
+   expect(requested.status).toBe(202);expect(mail.to).toEqual([adminEmail]);
+   const link=String(mail.text).match(/https:\/\/\S+/)?.[0];expect(link).toBeTruthy();
+   const token=new URL(link!).searchParams.get('token');expect(token).toBeTruthy();
+   const completed=await request('/auth/password-reset/complete','POST',{token,newPassword:'FreshPrep-reset-password-2026!'},'');
+   expect(completed.status).toBe(200);
+   expect((await request('/auth/password-reset/complete','POST',{token,newPassword:'FreshPrep-replay-password-2026!'},'')).status).toBe(400);
+   expect((await request('/auth/login','POST',{email:adminEmail,password:adminPassword,organizationId:producerOrg},'')).status).toBe(401);
+   const login=await request('/auth/login','POST',{email:adminEmail,password:'FreshPrep-reset-password-2026!',organizationId:producerOrg},'');
+   expect(login.status).toBe(200);adminToken=(await login.json() as Login).accessToken;
+   const restored=await request('/v1/me/password','POST',{currentPassword:'FreshPrep-reset-password-2026!',newPassword:adminPassword});
+   expect(restored.status).toBe(200);
+   const restoreLogin=await request('/auth/login','POST',{email:adminEmail,password:adminPassword,organizationId:producerOrg},'');
+   expect(restoreLogin.status).toBe(200);adminToken=(await restoreLogin.json() as Login).accessToken;
+  }finally{
+   vi.unstubAllGlobals();
+   for(const [key,value] of Object.entries(oldEnv)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
+  }
+ });
+ it('creates tenant-scoped invitations, accepts once and prevents role escalation',async()=>{
+  const oldEnv={RESEND_API_KEY:process.env.RESEND_API_KEY,EMAIL_FROM:process.env.EMAIL_FROM,PUBLIC_APP_URL:process.env.PUBLIC_APP_URL,NODE_ENV:process.env.NODE_ENV};
+  let mail:any;
+  process.env.RESEND_API_KEY='ci-resend-key';process.env.EMAIL_FROM='FreshPrep CI <no-reply@example.invalid>';process.env.PUBLIC_APP_URL='https://freshprep.example.invalid';process.env.NODE_ENV='test';
+  vi.stubGlobal('fetch',async(_url:unknown,init:RequestInit)=>{mail=JSON.parse(String(init.body));return new Response('{}',{status:200});});
+  const invitedEmail='freshprep-ci-invite-'+Date.now()+'@example.invalid';
+  try{
+   const denied=await request('/v1/invitations','POST',{email:invitedEmail,role:'SUPERADMIN'});
+   expect(denied.status).toBe(403);
+   const created=await request('/v1/invitations','POST',{email:invitedEmail,role:'CUSTOMER_BUYER'});
+   expect(created.status).toBe(201);expect(mail.to).toEqual([invitedEmail]);
+   const link=String(mail.text).match(/https:\/\/\S+/)?.[0];expect(link).toBeTruthy();
+   const token=new URL(link!).searchParams.get('token');expect(token).toBeTruthy();
+   const accepted=await request('/auth/invitations/accept','POST',{token,password:'FreshPrep-invited-user-2026!'},'');
+   expect(accepted.status).toBe(200);
+   expect((await request('/auth/invitations/accept','POST',{token,password:'FreshPrep-invited-user-2026!'},'')).status).toBe(400);
+   const membership=await pool.query('SELECT m.role FROM memberships m JOIN users u ON u.id=m.user_id WHERE lower(u.email)=lower($1) AND m.organization_id=$2',[invitedEmail,producerOrg]);
+   expect(membership.rows).toEqual([{role:'CUSTOMER_BUYER'}]);
+   expect((await request('/v1/invitations','GET',undefined,customerToken)).status).toBe(403);
+  }finally{
+   vi.unstubAllGlobals();
+   for(const [key,value] of Object.entries(oldEnv)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
+  }
+ });
+ it('audits staff creation and enforces organisation-scoped role changes without Super Admin escalation',async()=>{
+  const email='freshprep-ci-staff-'+Date.now()+'@example.invalid';
+  const created=await request('/v1/admin/staff','POST',{email,password:'FreshPrep-staff-password-2026!',roles:['OPERATOR']});
+  expect(created.status).toBe(201);
+  const staff=await created.json() as {id:string;roles:string[]};
+  expect(staff.roles).toEqual(['OPERATOR']);
+  const escalation=await request('/v1/admin/staff/'+staff.id+'/roles','PATCH',{roles:['SUPERADMIN']});
+  expect(escalation.status).toBe(403);
+  const changed=await request('/v1/admin/staff/'+staff.id+'/roles','PATCH',{roles:['QC']});
+  expect(changed.status).toBe(200);
+  const membership=await pool.query('SELECT role FROM memberships WHERE user_id=$1 AND organization_id=$2',[staff.id,producerOrg]);
+  expect(membership.rows).toEqual([{role:'QC'}]);
+  const audit=await pool.query("SELECT event_type FROM security_audit_events WHERE target_user_id=$1 AND event_type IN ('STAFF_ACCOUNT_CREATED','USER_ROLE_CHANGED') ORDER BY created_at",[staff.id]);
+  expect(audit.rows.map(row=>row.event_type)).toEqual(['STAFF_ACCOUNT_CREATED','USER_ROLE_CHANGED']);
+  expect((await request('/v1/admin/staff/'+staff.id+'/roles','PATCH',{roles:['OPERATOR']},customerToken)).status).toBe(403);
+ });
+ it('allows only Super Admin to revoke every active session in its organisation',async()=>{
+  const customerDenied=await request('/v1/admin/sessions/revoke-all','POST',{},customerToken);
+  expect(customerDenied.status).toBe(403);
+  const adminResult=await request('/v1/admin/sessions/revoke-all','POST',{});
+  expect(adminResult.status).toBe(200);
+  expect((await adminResult.json() as {revokedCount:number}).revokedCount).toBeGreaterThan(0);
+  expect((await request('/v1/me')).status).toBe(401);
  });
 });

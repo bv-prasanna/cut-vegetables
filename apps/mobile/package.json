@@ -21,7 +21,14 @@
   "devDependencies": {
     "@types/react": "~19.1.0",
     "typescript": "~5.9.0",
-    "vitest": "^2.1.0",
-    "@vitest/coverage-v8": "^2.1.9"
+    "vitest": "^5.1.2",
+    "@vitest/coverage-v8": "^5.1.2"
+  },
+  "overrides": {
+    "glob": "^14.0.6",
+    "minimatch": "^11.0.8",
+    "postcss": "^8.5.23",
+    "tar": "^8.0.2",
+    "image-size": "^2.0.3"
   }
 }

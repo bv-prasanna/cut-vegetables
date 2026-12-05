@@ -128,18 +128,54 @@ After deployment, check HTTPS `/health`, POST `/auth/login`, GET `/v1/me` with B
 
 See [SECURITY_REVIEW.md](./SECURITY_REVIEW.md) for the control register and BuildPro comparison. Production API now validates exact HTTPS CORS origins, limits request bodies to 1 MiB, emits server-generated correlation IDs and returns generic internal errors. The UAT Quality Gate must pass after these changes.
 
-Still outstanding before broad customer rollout: MFA, invitations, password recovery/change, refresh/session inventory, shared client/IP throttling, complete security audit events, dependency/SAST/secret scanning and independent penetration testing. FreshPrep intentionally does not accept wildcard CORS origins in production. The API uses bearer tokens rather than cookie sessions; do not move access tokens into cookies without a separate CSRF design.
+Still outstanding before broad customer rollout: MFA, invitations, password recovery/change, refresh/session inventory, complete security audit events, and independent penetration testing. A branch implementation adds database-backed client-IP login throttling (20 attempts/minute) and CI dependency, secret and TypeScript static-analysis gates; these controls are not active on main until the PR is merged and its CI passes. FreshPrep intentionally does not accept wildcard CORS origins in production. The API uses bearer tokens rather than cookie sessions; do not move access tokens into cookies without a separate CSRF design.
 
 ## 7. Security/UAT blockers before public launch
 
 - Tests and production runtime **have not yet been executed in a connected deployment**. Measure passing backend, web, mobile and database integration tests and coverage before launch.
 - Secure web and mobile operational writes are now integrated with authenticated APIs and selector choices; QR scanning, physical label printing, exception recovery and full floor UAT remain open.
 - New account bootstrap is one-time and currently does not implement password reset, MFA, refresh-token rotation or account invitation email. Add before customer rollout.
-- Login throttling is database-backed by email/organisation, but is not yet client/IP-aware. Do not trust forwarded-IP headers without explicit trusted-proxy configuration.
-- Login throttle is email/organization-based, not IP-aware; operationally review lockouts and rate-limit policy before production use.
+- Main currently has database-backed email/organisation lockout. The security branch adds a second database-backed client-IP threshold of 20 attempts/minute. Set `TRUSTED_PROXY_IPS` to exact comma-separated proxy peer IPs only when a proxy is used; the proxy must append observed client addresses. Arbitrary forwarded headers are ignored. Verify the actual hosting topology before enabling this setting.
 - Passwords entered in web admin are sent over HTTPS to the API (never over HTTP in production); handle issuance via secure channels.
 - Expo mobile now uses secure JWT login and role-specific task/action screens. A signed APK and physical Android verification are still required before field operation.
 - Recurrence materialization is implemented and a best-effort GitHub Actions schedule is present, but repository secrets and scheduled execution have not been verified. Finance/invoice/payment workflows remain incomplete.
 - The sample products have illustrative images/prices only.
 
 The platform should be treated as a **private pilot/staging environment**, not production-ready until these blockers are closed.
+
+
+## 8. Trusted proxy and client-IP throttling configuration
+
+The security hardening branch resolves the socket peer address first. It only considers `X-Forwarded-For` when that peer matches an exact IP in `TRUSTED_PROXY_IPS`. The forwarded chain is walked right-to-left, skipping configured trusted proxies; malformed chains fall back to the socket peer. This is designed for a controlled proxy chain, not arbitrary client-supplied headers.
+
+- Directly exposed API: leave `TRUSTED_PROXY_IPS` unset; the socket peer is used.
+- Behind a reverse proxy: configure only the exact proxy peer IP(s), and configure the proxy to append the address it observed. Do not use broad CIDRs or trust all proxies.
+- If the hosting platform uses dynamic proxy addresses, do not guess an allow-list. Confirm its documented forwarding contract and use a network-level trusted-proxy configuration before relying on IP-based throttling.
+- Client-IP login attempts are counted in the existing PostgreSQL auth-attempt table, with a target of 20 attempts per minute per resolved IP. Existing email/organisation lockout remains active independently.
+- Verify this behaviour in the actual deployed Node adapter; local in-memory `app.request` tests do not supply a real TCP socket peer.
+
+
+## Session inventory and revocation endpoints (security PR #2; not merged)
+
+- `GET /v1/sessions`: lists up to 50 sessions belonging to the authenticated user and organisation; token hashes and bearer tokens are never returned.
+- `DELETE /v1/sessions/:sessionId`: revokes only a session owned by the authenticated user in the active organisation.
+- `POST /v1/sessions/revoke-others`: revokes all other active sessions for the authenticated user in the active organisation.
+- `POST /v1/admin/sessions/revoke-all`: Super Admin only; revokes active sessions in the current organisation.
+- `GET /v1/admin/security-events`: Super Admin only; organisation-scoped audit search with bounded filters and keyset pagination.
+- `POST /v1/me/password`: current-password re-authentication, password update and revocation of other user sessions.
+- Protected requests revalidate active user, membership and session state against PostgreSQL. Revoked sessions fail closed.
+
+Security audit records include login outcomes, session lifecycle, MFA and password events. IP and user-agent metadata are SHA-256 hashed. The audit table rejects UPDATE and DELETE through a database trigger. Deploy migrations before application code.
+
+
+## TOTP MFA configuration (security PR #2; not merged)
+
+Required when enrolling users:
+- Set `MFA_ENCRYPTION_KEY` to at least 32 cryptographically random bytes (recommended: 64 hex characters). Never commit it to Git or expose it to the browser.
+- The API stores AES-256-GCM encrypted TOTP seeds and SHA-256 hashes of one-time recovery codes. New recovery codes are returned once only.
+- MFA management endpoints (`/v1/mfa/status`, `/enrol`, `/confirm`, `/disable`, `/recovery-codes/regenerate`) require an authenticated session and password/second-factor step-up where applicable.
+- Login with MFA enabled returns HTTP 202 and a five-minute challenge token; complete it at `POST /auth/mfa/verify` with a TOTP or unused recovery code. Web and mobile clients handle this challenge.
+- `POST /v1/mfa/recovery-codes/regenerate` requires the current password and a valid TOTP or unused recovery code, invalidates all previous recovery codes, and returns the new set once.
+- Set `MFA_ENFORCE_ROLES=SUPERADMIN,ADMIN` only after all privileged accounts have enrolled and login UX has been verified. Enrolled users are always challenged even when role enforcement is unset.
+- For key rotation, set the new `MFA_ENCRYPTION_KEY` and old `MFA_ENCRYPTION_KEY_PREVIOUS`, then run `CONFIRM_MFA_KEY_ROTATION=YES npm run mfa:key-rotate --workspace @freshprep/api`. The command atomically re-encrypts all MFA seeds and records an audit event. Remove the previous key only after verification. Follow [MFA_KEY_ROTATION_RUNBOOK.md](./MFA_KEY_ROTATION_RUNBOOK.md).
+- Mobile access tokens remain in process memory; the app requires fresh sign-in after restart. No bearer token is persisted in AsyncStorage.

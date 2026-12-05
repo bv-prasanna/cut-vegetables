@@ -2,6 +2,7 @@ import {Hono,type Context} from 'hono';
 import {z} from 'zod';
 import type {Pool} from 'pg';
 import {passwordHash} from './security.js';
+import {writeSecurityAudit} from './security-audit.js';
 import {permissions,canAny,isRole,type Role} from './authorization.js';
 import {inTransaction,BusinessFailure,respondError,recordEvent,systemEvent,logInternalError} from './ops-db.js';
 
@@ -9,6 +10,7 @@ type Env={Variables:{userId:string;organizationId:string;roles:Role[];requestId?
 const roles=z.array(z.string().refine(isRole,{message:'Unknown role'})).min(1).max(4)
  .refine(items=>new Set(items).size===items.length,{message:'Duplicate role'});
 const password=z.string().min(12).max(1024);
+const roleUpdateSchema=z.object({roles});
 const staffSchema=z.object({
  email:z.string().email().max(254),password,roles
 });
@@ -63,9 +65,38 @@ export function createAdminRoutes(pool:Pool){
    }
    await recordEvent(tx,c.get('organizationId'),c.get('userId'),
     systemEvent('STAFF_ACCOUNT_CREATED','USER',userId),'STAFF_ACCOUNT_CREATED','USER',userId);
+   await writeSecurityAudit(tx,{organizationId:c.get('organizationId'),actorUserId:c.get('userId'),targetUserId:userId,eventType:'STAFF_ACCOUNT_CREATED',outcome:'SUCCESS',requestId:c.get('requestId'),details:{roles:input.data.roles.join(',')}});
    return {id:userId,email:input.data.email.trim().toLowerCase(),roles:input.data.roles};
   });
   return c.json(created,201);
+ });
+ app.patch('/admin/staff/:userId/roles',async c=>{
+  authorizedAdmin(c);
+  const parsed=roleUpdateSchema.safeParse(await c.req.json().catch(()=>null));
+  if(!parsed.success)return c.json({error:'A valid role list is required',issues:parsed.error.flatten()},400);
+  const isSuper=c.get('roles').includes('SUPERADMIN');
+  const staffRoles=new Set(['SALES','PROCUREMENT','STORE','OPERATOR','PRODUCTION_SUPERVISOR','QC','PACKER','DISPATCH','DRIVER','FINANCE','MARKETING','AUDITOR','CUSTOMER_ADMIN','CUSTOMER_BUYER','CUSTOMER_VIEWER']);
+  if(parsed.data.roles.some(role=>role==='SUPERADMIN'||(!isSuper&&(!staffRoles.has(role)||role==='ADMIN'))))return c.json({error:'Role grant requires Super Admin or is not assignable'},403);
+  const targetId=c.req.param('userId');
+  if(targetId===c.get('userId'))return c.json({error:'Administrators cannot change their own roles'},409);
+  const result=await inTransaction(pool,async tx=>{
+   const user=await tx.query<{id:string;active:boolean}>('SELECT id,active FROM users WHERE id=$1 FOR UPDATE',[targetId]);
+   if(!user.rowCount)return null;
+   const current=await tx.query<{role:string}>('SELECT role FROM memberships WHERE user_id=$1 AND organization_id=$2 FOR UPDATE',[targetId,c.get('organizationId')]);
+   if(!current.rowCount)return null;
+   const currentRoles=current.rows.map(row=>row.role);
+   if(!isSuper&&currentRoles.some(role=>role==='ADMIN'||role==='SUPERADMIN'))throw new BusinessFailure(403,'Only Super Admin may change an administrator account');
+   if(currentRoles.includes('SUPERADMIN')&&!parsed.data.roles.includes('SUPERADMIN')){
+    const remaining=await tx.query<{count:string}>('SELECT count(*)::text AS count FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.organization_id=$1 AND m.role=\'SUPERADMIN\' AND u.active=true AND m.user_id<>$2',[c.get('organizationId'),targetId]);
+    if(Number(remaining.rows[0]?.count??0)===0)throw new BusinessFailure(409,'The organisation must retain at least one active Super Admin');
+   }
+   await tx.query('DELETE FROM memberships WHERE user_id=$1 AND organization_id=$2',[targetId,c.get('organizationId')]);
+   for(const role of parsed.data.roles)await tx.query('INSERT INTO memberships(organization_id,user_id,role) VALUES($1,$2,$3)',[c.get('organizationId'),targetId,role]);
+   await writeSecurityAudit(tx,{organizationId:c.get('organizationId'),actorUserId:c.get('userId'),targetUserId:targetId,eventType:'USER_ROLE_CHANGED',outcome:'SUCCESS',requestId:c.get('requestId'),details:{previousRoles:currentRoles.join(','),newRoles:parsed.data.roles.join(',')}});
+   return {previousRoles:currentRoles,newRoles:parsed.data.roles};
+  });
+  if(!result)return c.json({error:'Staff account not found in this organisation'},404);
+  return c.json({userId:targetId,roles:result.newRoles});
  });
  app.get('/admin/customers',async c=>{
   authorizedAdmin(c);
@@ -99,6 +130,7 @@ export function createAdminRoutes(pool:Pool){
    await recordEvent(tx,c.get('organizationId'),c.get('userId'),
     systemEvent('CUSTOMER_KITCHEN_CREATED','KITCHEN',kitchen.rows[0].id),
     'CUSTOMER_KITCHEN_CREATED','KITCHEN',kitchen.rows[0].id);
+   await writeSecurityAudit(tx,{organizationId:c.get('organizationId'),actorUserId:c.get('userId'),eventType:'CUSTOMER_ACCOUNT_CREATED',outcome:'SUCCESS',requestId:c.get('requestId'),details:{customerOrganizationId:org.rows[0].id,kitchenId:kitchen.rows[0].id}});
    return {organizationId:org.rows[0].id,kitchenId:kitchen.rows[0].id,contactEmail:data.contactEmail.toLowerCase()};
   });
   return c.json(created,201);

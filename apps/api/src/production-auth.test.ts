@@ -23,13 +23,16 @@ function createMockPool(){
     return {rows:[],rowCount:1};
    if(sql.startsWith('SELECT id,password_hash,active FROM users'))
     return {rows:[{id:userId,password_hash:stored,active:true}],rowCount:1};
+   if(sql.startsWith('SELECT enabled FROM user_mfa'))return {rows:[],rowCount:0};
+   if(sql.startsWith('SELECT role FROM memberships'))return {rows:[{role:'SUPERADMIN'}],rowCount:1};
    if(sql.startsWith('SELECT 1 FROM memberships'))
     return {rows:[{ok:true}],rowCount:1};
+   if(sql.startsWith('INSERT INTO security_audit_events'))return {rows:[],rowCount:1};
    if(sql.startsWith('INSERT INTO auth_sessions')) {
-    sessionHash=args[2];
+    sessionHash=args[3];
     return {rows:[],rowCount:1};
    }
-   if(sql.startsWith('SELECT s.user_id,s.organization_id,m.role FROM auth_sessions')){
+   if(sql.startsWith('SELECT s.user_id,s.organization_id,m.role')){
     const valid=!revoked&&args[0]===sessionHash&&args[1]===userId&&args[2]===organizationId;
     return {rows:valid?[{user_id:userId,organization_id:organizationId,role:'SUPERADMIN'}]:[],rowCount:valid?1:0};
    }
@@ -69,10 +72,10 @@ describe('PostgreSQL JWT API contract',()=>{
   expect(response.headers.get('X-Correlation-ID')).toBeTruthy();
  });
  it('issues JWT and validates user/organization/session from database for /v1/me',async()=>{
-  const {pool,password}=createMockPool();
+  const {pool,password,log}=createMockPool();
   const app=createProductionApp(pool,()=>now,secret);
   const login=await app.request('/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'admin@example.com',password,organizationId})});
-  expect(login.status).toBe(200);
+  expect(login.status,log.join('\n')).toBe(200);
   const data=await login.json() as {accessToken:string;tokenType:string;expiresInSeconds:number};
   expect(data.accessToken.split('.')).toHaveLength(3);
   expect(data.expiresInSeconds).toBe(900);
@@ -86,6 +89,30 @@ describe('PostgreSQL JWT API contract',()=>{
   expect(logout.status).toBe(200);
   const after=await app.request('/v1/me',{headers:{Authorization:token}});
   expect(after.status).toBe(401);
+ });
+ it('requires authentication for all MFA management routes',async()=>{
+  const {pool}=createMockPool();
+  const app=createProductionApp(pool,()=>now,secret);
+  expect((await app.request('/v1/mfa/status')).status).toBe(401);
+  expect((await app.request('/v1/mfa/enrol',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:'correct-and-long-password'})})).status).toBe(401);
+  expect((await app.request('/v1/mfa/confirm',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:'123456'})})).status).toBe(401);
+  expect((await app.request('/v1/mfa/disable',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:'correct-and-long-password',code:'123456'})})).status).toBe(401);
+  expect((await app.request('/v1/mfa/recovery-codes/regenerate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:'correct-and-long-password',code:'123456'})})).status).toBe(401);
+ });
+ it('keeps invitation administration authenticated and reset responses generic when email is disabled',async()=>{
+  const {pool}=createMockPool();
+  const app=createProductionApp(pool,()=>now,secret);
+  const prior={RESEND_API_KEY:process.env.RESEND_API_KEY,EMAIL_FROM:process.env.EMAIL_FROM,PUBLIC_APP_URL:process.env.PUBLIC_APP_URL};
+  delete process.env.RESEND_API_KEY;delete process.env.EMAIL_FROM;delete process.env.PUBLIC_APP_URL;
+  try{
+   const reset=await app.request('/auth/password-reset/request',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'unknown@example.com'})});
+   expect(reset.status).toBe(202);
+   expect(await reset.json()).toEqual({message:'If an active account matches that email address, password reset instructions will be sent.'});
+   expect((await app.request('/v1/invitations')).status).toBe(401);
+   expect((await app.request('/v1/invitations',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'new@example.com',role:'CUSTOMER_BUYER'})})).status).toBe(401);
+  }finally{
+   for(const [key,value] of Object.entries(prior)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
+  }
  });
  it('denies unauthenticated access to superadmin endpoints',async()=>{
   const {pool}=createMockPool();

@@ -176,3 +176,14 @@
 .fp-support-decision button{padding:9px 13px;border:0;border-radius:8px;background:#17613d;color:white;font-weight:800}
 .fp-support-decision button.secondary{background:#f5eeee;color:#8c4848}
 @media(max-width:640px){.fp-support-case-list>article>header{flex-direction:column}.fp-support-filters{align-items:flex-start;flex-direction:column}}
+
+.fp-inline-link{display:inline;padding:0;border:0;background:transparent;color:#17613d;font:inherit;font-weight:800;text-decoration:underline;cursor:pointer}
+.fp-account-lifecycle{align-content:start}
+.fp-account-lifecycle .fp-account-back{background:#f1f5f1;color:#294d34;border:1px solid #dce7dc}
+.fp-account-lifecycle .fp-account-back:hover{background:#e7efe7}
+.fp-account-lifecycle .fp-notice{padding:12px;border:1px solid #cfe2d1;border-radius:10px;background:#f2f8f2;color:#315f3c;font-size:13px;line-height:1.5}
+
+.fp-staff-role-row{align-items:flex-start}
+.fp-staff-role-row label{display:grid;gap:6px;margin-top:10px;color:#52645a;font-size:12px;font-weight:700}
+.fp-staff-role-row select{min-width:210px;min-height:72px;border:1px solid #d8e2d9;border-radius:9px;padding:7px;background:#fff;color:#23352a}
+.fp-staff-role-row button{align-self:center;white-space:nowrap}
