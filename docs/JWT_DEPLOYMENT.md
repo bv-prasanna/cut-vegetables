@@ -165,3 +165,15 @@ The security hardening branch resolves the socket peer address first. It only co
 - Session IDs are separate from bearer tokens and token digests are never returned by the inventory endpoint.
 
 Security audit records are written for login outcomes and session creation/revocation. The audit table rejects UPDATE and DELETE through a database trigger. Deploy the migrations before deploying application code.
+
+
+## TOTP MFA configuration (security PR; pending merge)
+
+Required when enrolling users:
+- Set `MFA_ENCRYPTION_KEY` to a secret with at least 32 cryptographically random bytes (recommended: 64 hex characters from a secure secret generator). Never commit it to Git or expose it to the browser.
+- Back up the key securely. Losing it makes existing encrypted TOTP secrets unusable. Rotation requires a controlled re-encryption procedure; do not replace it as a routine rotation without that procedure.
+- The API stores encrypted TOTP seeds and SHA-256 hashes of one-time recovery codes. Raw recovery codes are returned only once at enrollment.
+- Login with MFA enabled returns HTTP 202 and a five-minute challenge token; complete it at `POST /auth/mfa/verify` with a TOTP or unused recovery code.
+- `POST /v1/mfa/enrol` requires the current password and returns the authenticator secret/URI for manual setup. `POST /v1/mfa/confirm` enables MFA after validating a current code. `POST /v1/mfa/disable` requires password plus a valid unused factor.
+- Set `MFA_ENFORCE_ROLES=SUPERADMIN,ADMIN` only after all privileged accounts have enrolled and the deployment has confirmed the login UX. The default is no forced roles, but enrolled users are always challenged at login.
+- Web users can manage MFA and sessions in the Security workspace. Mobile client MFA UX is not yet implemented.
