@@ -97,6 +97,7 @@ describe('PostgreSQL JWT API contract',()=>{
   expect((await app.request('/v1/mfa/enrol',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:'correct-and-long-password'})})).status).toBe(401);
   expect((await app.request('/v1/mfa/confirm',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:'123456'})})).status).toBe(401);
   expect((await app.request('/v1/mfa/disable',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:'correct-and-long-password',code:'123456'})})).status).toBe(401);
+  expect((await app.request('/v1/mfa/recovery-codes/regenerate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:'correct-and-long-password',code:'123456'})})).status).toBe(401);
  });
  it('denies unauthenticated access to superadmin endpoints',async()=>{
   const {pool}=createMockPool();
