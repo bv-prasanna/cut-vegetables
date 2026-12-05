@@ -32,7 +32,7 @@ function createMockPool(){
     sessionHash=args[3];
     return {rows:[],rowCount:1};
    }
-   if(sql.startsWith('SELECT s.user_id,s.organization_id,m.role FROM auth_sessions')){
+   if(sql.startsWith('SELECT s.user_id,s.organization_id,m.role,s.session_id FROM auth_sessions')){
     const valid=!revoked&&args[0]===sessionHash&&args[1]===userId&&args[2]===organizationId;
     return {rows:valid?[{user_id:userId,organization_id:organizationId,role:'SUPERADMIN'}]:[],rowCount:valid?1:0};
    }
