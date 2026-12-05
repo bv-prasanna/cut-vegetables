@@ -155,25 +155,27 @@ The security hardening branch resolves the socket peer address first. It only co
 - Verify this behaviour in the actual deployed Node adapter; local in-memory `app.request` tests do not supply a real TCP socket peer.
 
 
-## Session inventory and revocation endpoints (security PR; pending merge)
+## Session inventory and revocation endpoints (security PR #2; not merged)
 
-- `GET /v1/sessions`: lists up to 50 sessions belonging to the authenticated user and organisation; does not expose token hashes or bearer tokens.
+- `GET /v1/sessions`: lists up to 50 sessions belonging to the authenticated user and organisation; token hashes and bearer tokens are never returned.
 - `DELETE /v1/sessions/:sessionId`: revokes only a session owned by the authenticated user in the active organisation.
-- `POST /v1/sessions/revoke-others`: revokes all other active sessions for the authenticated user in the active organisation, retaining the current session.
-- `POST /v1/admin/sessions/revoke-all`: Super Admin only; revokes all active sessions in the current organisation.
-- Every session continues to be validated against the database on each protected request; revoked sessions fail closed.
-- Session IDs are separate from bearer tokens and token digests are never returned by the inventory endpoint.
+- `POST /v1/sessions/revoke-others`: revokes all other active sessions for the authenticated user in the active organisation.
+- `POST /v1/admin/sessions/revoke-all`: Super Admin only; revokes active sessions in the current organisation.
+- `GET /v1/admin/security-events`: Super Admin only; organisation-scoped audit search with bounded filters and keyset pagination.
+- `POST /v1/me/password`: current-password re-authentication, password update and revocation of other user sessions.
+- Protected requests revalidate active user, membership and session state against PostgreSQL. Revoked sessions fail closed.
 
-Security audit records are written for login outcomes and session creation/revocation. The audit table rejects UPDATE and DELETE through a database trigger. Deploy the migrations before deploying application code.
+Security audit records include login outcomes, session lifecycle, MFA and password events. IP and user-agent metadata are SHA-256 hashed. The audit table rejects UPDATE and DELETE through a database trigger. Deploy migrations before application code.
 
 
-## TOTP MFA configuration (security PR; pending merge)
+## TOTP MFA configuration (security PR #2; not merged)
 
 Required when enrolling users:
-- Set `MFA_ENCRYPTION_KEY` to a secret with at least 32 cryptographically random bytes (recommended: 64 hex characters from a secure secret generator). Never commit it to Git or expose it to the browser.
-- Back up the key securely. Losing it makes existing encrypted TOTP secrets unusable. Rotation requires a controlled re-encryption procedure; do not replace it as a routine rotation without that procedure.
-- The API stores encrypted TOTP seeds and SHA-256 hashes of one-time recovery codes. Raw recovery codes are returned only once at enrollment.
-- Login with MFA enabled returns HTTP 202 and a five-minute challenge token; complete it at `POST /auth/mfa/verify` with a TOTP or unused recovery code.
-- `POST /v1/mfa/enrol` requires the current password and returns the authenticator secret/URI for manual setup. `POST /v1/mfa/confirm` enables MFA after validating a current code. `POST /v1/mfa/disable` requires password plus a valid unused factor.
-- Set `MFA_ENFORCE_ROLES=SUPERADMIN,ADMIN` only after all privileged accounts have enrolled and the deployment has confirmed the login UX. The default is no forced roles, but enrolled users are always challenged at login.
-- Web users can manage MFA and sessions in the Security workspace. Mobile client MFA UX is not yet implemented.
+- Set `MFA_ENCRYPTION_KEY` to at least 32 cryptographically random bytes (recommended: 64 hex characters). Never commit it to Git or expose it to the browser.
+- The API stores AES-256-GCM encrypted TOTP seeds and SHA-256 hashes of one-time recovery codes. New recovery codes are returned once only.
+- MFA management endpoints (`/v1/mfa/status`, `/enrol`, `/confirm`, `/disable`, `/recovery-codes/regenerate`) require an authenticated session and password/second-factor step-up where applicable.
+- Login with MFA enabled returns HTTP 202 and a five-minute challenge token; complete it at `POST /auth/mfa/verify` with a TOTP or unused recovery code. Web and mobile clients handle this challenge.
+- `POST /v1/mfa/recovery-codes/regenerate` requires the current password and a valid TOTP or unused recovery code, invalidates all previous recovery codes, and returns the new set once.
+- Set `MFA_ENFORCE_ROLES=SUPERADMIN,ADMIN` only after all privileged accounts have enrolled and login UX has been verified. Enrolled users are always challenged even when role enforcement is unset.
+- For key rotation, set the new `MFA_ENCRYPTION_KEY` and old `MFA_ENCRYPTION_KEY_PREVIOUS`, then run `CONFIRM_MFA_KEY_ROTATION=YES npm run mfa:key-rotate --workspace @freshprep/api`. The command atomically re-encrypts all MFA seeds and records an audit event. Remove the previous key only after verification. Follow [MFA_KEY_ROTATION_RUNBOOK.md](./MFA_KEY_ROTATION_RUNBOOK.md).
+- Mobile access tokens remain in process memory; the app requires fresh sign-in after restart. No bearer token is persisted in AsyncStorage.
