@@ -2,16 +2,16 @@ import {Hono} from 'hono';
 import {z} from 'zod';
 import type {Pool} from 'pg';
 import {canAny,type Role} from './authorization.js';
-import {BusinessFailure,inTransaction,recordEvent,systemEvent,respondError} from './ops-db.js';
+import {BusinessFailure,inTransaction,recordEvent,systemEvent,respondError,logInternalError} from './ops-db.js';
 import {notifyOrganization} from './notification-service.js';
-type Env={Variables:{userId:string;organizationId:string;roles:Role[]}};
+type Env={Variables:{userId:string;organizationId:string;roles:Role[];requestId?:string}};
 function permission(roles:Role[],name:string){if(!canAny(roles,name))throw new BusinessFailure(403,'Permission denied');}
 function parse<T extends z.ZodTypeAny>(v:unknown,s:T):z.infer<T>{const r=s.safeParse(v);if(!r.success)throw new BusinessFailure(400,'Invalid refund request');return r.data;}
 const createSchema=z.object({invoiceId:z.string().uuid(),supportCaseId:z.string().uuid(),amountPaise:z.number().int().positive().max(10000000000),method:z.enum(['MANUAL','RAZORPAY','BANK_TRANSFER']),reason:z.string().trim().min(5).max(500),idempotencyKey:z.string().min(8).max(120)});
 const transitionSchema=z.object({status:z.enum(['APPROVED','PROCESSING','REFUNDED','REJECTED','FAILED']),externalReference:z.string().trim().min(4).max(160).optional(),failureNote:z.string().trim().min(5).max(500).optional()});
 export function createRefundRoutes(pool:Pool){
  const app=new Hono<Env>();
- app.onError((err,c)=>{const e=respondError(err);if(e.status===500)console.error('Refund API failed',err);return c.json({error:e.message},e.status);});
+ app.onError((err,c)=>{const e=respondError(err);if(e.status===500)logInternalError('refund-routes',err,c.get('requestId'));return c.json(e.status===500?{error:e.message,requestId:c.get('requestId')}:{error:e.message},e.status);});
  app.get('/finance/refunds',async c=>{
   permission(c.get('roles'),'finance:read');
   const q=await pool.query('SELECT r.id,r.refund_number,r.invoice_id,r.support_case_id,r.buyer_organization_id,o.name AS buyer_name,r.amount_paise,r.method,r.status,r.reason,r.external_reference,r.failure_note,r.created_at,r.refunded_at FROM refund_requests r JOIN organizations o ON o.id=r.buyer_organization_id WHERE r.producer_organization_id=$1 ORDER BY r.created_at DESC LIMIT 500',[c.get('organizationId')]);

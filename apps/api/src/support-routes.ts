@@ -2,18 +2,18 @@ import {Hono} from 'hono';
 import type {Pool} from 'pg';
 import {z} from 'zod';
 import {canAny,type Role} from './authorization.js';
-import {BusinessFailure,inTransaction,recordEvent,systemEvent,respondError} from './ops-db.js';
+import {BusinessFailure,inTransaction,recordEvent,systemEvent,respondError,logInternalError} from './ops-db.js';
 import {geoEventSchema} from './geo-events.js';
 import {notifyOrganization} from './notification-service.js';
 
-type Env={Variables:{userId:string;organizationId:string;roles:Role[]}};
+type Env={Variables:{userId:string;organizationId:string;roles:Role[];requestId?:string}};
 const uuid=z.string().uuid();
 const categories=['QUALITY','SHORTAGE','WRONG_ITEM','LATE_DELIVERY','PACKAGING','BILLING','RETURN_REQUEST','OTHER'] as const;
 const createSchema=z.object({orderId:uuid,category:z.enum(categories),description:z.string().trim().min(10).max(4000),requestedResolution:z.string().trim().max(1000).optional(),event:geoEventSchema});
 const updateSchema=z.object({state:z.enum(['IN_REVIEW','WAITING_CUSTOMER','RESOLVED','REJECTED','CLOSED']),resolutionNote:z.string().trim().max(2000).optional(),resolutionType:z.enum(['RESUPPLY','REPLACEMENT','CREDIT_NOTE','REFUND','NO_ACTION']).optional(),fulfilmentItems:z.array(z.object({variantId:uuid,grams:z.number().int().positive().max(1_000_000_000)})).min(1).max(100).optional()});
 export function createSupportRoutes(pool:Pool){
  const app=new Hono<Env>();
- app.onError((err,c)=>{const e=respondError(err);if(e.status===500)console.error('Support API failed',err);return c.json({error:e.message},e.status);});
+ app.onError((err,c)=>{const e=respondError(err);if(e.status===500)logInternalError('support-routes',err,c.get('requestId'));return c.json(e.status===500?{error:e.message,requestId:c.get('requestId')}:{error:e.message},e.status);});
  app.get('/support/cases',async c=>{
   const roles=c.get('roles');
   if(!canAny(roles,'support:read')&&!canAny(roles,'support:write'))throw new BusinessFailure(403,'You do not have permission to view support cases');

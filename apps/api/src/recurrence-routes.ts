@@ -3,11 +3,11 @@ import {z} from 'zod';
 import type {Pool,PoolClient} from 'pg';
 import {canAny,type Role} from './authorization.js';
 import {localDate,cutoffInstant} from './scheduling.js';
-import {BusinessFailure,inTransaction,recordEvent,systemEvent,respondError} from './ops-db.js';
+import {BusinessFailure,inTransaction,recordEvent,systemEvent,respondError,logInternalError} from './ops-db.js';
 import {geoEventSchema} from './geo-events.js';
 import {recurrenceRunsOn} from './scheduling.js';
 import {loadContractPricing} from './commercial-pricing.js';
-type Env={Variables:{userId:string;organizationId:string;roles:Role[]}};
+type Env={Variables:{userId:string;organizationId:string;roles:Role[];requestId?:string}};
 const uuid=z.string().uuid();
 const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>{try{localDate(v);return true;}catch{return false;}});
 const item=z.object({variantId:uuid,grams:z.number().int().positive().max(1_000_000)});
@@ -125,8 +125,8 @@ export function createRecurrenceRoutes(pool:Pool,clock:()=>Date=()=>new Date()){
  const app=new Hono<Env>();
  app.onError((err,c)=>{
   const e=respondError(err);
-  if(e.status===500)console.error('Recurrence error',err);
-  return c.json({error:e.message},e.status);
+  if(e.status===500)logInternalError('recurrence-routes',err,c.get('requestId'));
+  return c.json(e.status===500?{error:e.message,requestId:c.get('requestId')}:{error:e.message},e.status);
  });
  app.get('/admin/recurrences',async c=>{
   if(!canAny(c.get('roles'),'users:manage'))return c.json({error:'Forbidden'},403);

@@ -1,19 +1,19 @@
 import {Hono} from 'hono';
 import type {Pool} from 'pg';
 import {canAny,type Role} from './authorization.js';
-import {BusinessFailure,inTransaction,recordEvent,systemEvent,respondError} from './ops-db.js';
+import {BusinessFailure,inTransaction,recordEvent,systemEvent,respondError,logInternalError} from './ops-db.js';
 import {geoEventSchema} from './geo-events.js';
 import {cutoffInstant} from './scheduling.js';
 import {z} from 'zod';
 
-type Env={Variables:{userId:string;organizationId:string;roles:Role[]}};
+type Env={Variables:{userId:string;organizationId:string;roles:Role[];requestId?:string}};
 const uuid=z.string().uuid();
 const input=z.object({event:geoEventSchema.optional()});
 const slotShape=(s:any)=>({id:s.id,label:s.label,startMinute:s.start_minute,endMinute:s.end_minute,cutoffDayOffset:s.cutoff_day_offset,cutoffMinute:s.cutoff_minute,capacityOrders:s.capacity_orders,active:s.active});
 
 export function createOrderLifecycleRoutes(pool:Pool,clock:()=>Date=()=>new Date()){
  const app=new Hono<Env>();
- app.onError((err,c)=>{const e=respondError(err);if(e.status===500)console.error('Order lifecycle API failed',err);return c.json({error:e.message},e.status);});
+ app.onError((err,c)=>{const e=respondError(err);if(e.status===500)logInternalError('order-lifecycle-routes',err,c.get('requestId'));return c.json(e.status===500?{error:e.message,requestId:c.get('requestId')}:{error:e.message},e.status);});
  app.post('/orders/:id/cancel',async c=>{
   if(!canAny(c.get('roles'),'orders:write'))throw new BusinessFailure(403,'Permission denied');
   const parsed=uuid.safeParse(c.req.param('id'));

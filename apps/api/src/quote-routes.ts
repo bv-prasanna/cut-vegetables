@@ -2,11 +2,11 @@ import {Hono} from 'hono';
 import {z} from 'zod';
 import type {Pool} from 'pg';
 import {canAny,type Role} from './authorization.js';
-import {BusinessFailure,inTransaction,recordEvent,systemEvent,respondError} from './ops-db.js';
+import {BusinessFailure,inTransaction,recordEvent,systemEvent,respondError,logInternalError} from './ops-db.js';
 import {geoEventSchema} from './geo-events.js';
 import {localDate,cutoffInstant} from './scheduling.js';
 import {loadContractPricing} from './commercial-pricing.js';
-type Env={Variables:{userId:string;organizationId:string;roles:Role[]}};
+type Env={Variables:{userId:string;organizationId:string;roles:Role[];requestId?:string}};
 const uuid=z.string().uuid();
 const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>{try{localDate(v);return true;}catch{return false;}});
 const quoteInput=z.object({
@@ -20,7 +20,7 @@ function idParam(c:{req:{param:(key:string)=>string}},key:string){const parsed=u
 const slotShape=(s:any)=>({id:s.id,label:s.label,startMinute:s.start_minute,endMinute:s.end_minute,cutoffDayOffset:s.cutoff_day_offset,cutoffMinute:s.cutoff_minute,capacityOrders:s.capacity_orders,active:s.active});
 export function createQuoteRoutes(pool:Pool,clock:()=>Date=()=>new Date()){
  const app=new Hono<Env>();
- app.onError((err,c)=>{const e=respondError(err);if(e.status===500)console.error('Quote API failed',err);return c.json({error:e.message},e.status);});
+ app.onError((err,c)=>{const e=respondError(err);if(e.status===500)logInternalError('quote-routes',err,c.get('requestId'));return c.json(e.status===500?{error:e.message,requestId:c.get('requestId')}:{error:e.message},e.status);});
  app.post('/quotes',async c=>{
   if(!canAny(c.get('roles'),'quotes:request'))throw new BusinessFailure(403,'Permission denied');
   const data=parse(await c.req.json().catch(()=>null),quoteInput),org=c.get('organizationId');
