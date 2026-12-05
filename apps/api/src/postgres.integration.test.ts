@@ -2,6 +2,7 @@ import {afterAll,beforeAll,describe,expect,it} from 'vitest';
 import {Pool} from 'pg';
 import {createProductionApp} from './production-app.js';
 import {totpAt} from './mfa.js';
+import {passwordMatches} from './security.js';
 
 /** Real PostgreSQL lifecycle test. CI starts a disposable PostgreSQL 16 service,
  * runs numbered migrations, bootstraps the admin, and inserts demo catalogue.
