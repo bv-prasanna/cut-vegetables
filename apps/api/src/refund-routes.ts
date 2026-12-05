@@ -4,6 +4,7 @@ import type {Pool} from 'pg';
 import {canAny,type Role} from './authorization.js';
 import {BusinessFailure,inTransaction,recordEvent,systemEvent,respondError,logInternalError} from './ops-db.js';
 import {notifyOrganization} from './notification-service.js';
+import {writeSecurityAudit} from './security-audit.js';
 type Env={Variables:{userId:string;organizationId:string;roles:Role[];requestId?:string}};
 function permission(roles:Role[],name:string){if(!canAny(roles,name))throw new BusinessFailure(403,'Permission denied');}
 function parse<T extends z.ZodTypeAny>(v:unknown,s:T):z.infer<T>{const r=s.safeParse(v);if(!r.success)throw new BusinessFailure(400,'Invalid refund request');return r.data;}
@@ -49,6 +50,7 @@ export function createRefundRoutes(pool:Pool){
    const inserted=await tx.query("INSERT INTO refund_requests(producer_organization_id,buyer_organization_id,invoice_id,support_case_id,amount_paise,method,reason,idempotency_key,requested_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,refund_number,status,amount_paise",[org,support.rows[0].buyer_organization_id,d.invoiceId,d.supportCaseId,d.amountPaise,d.method,d.reason,d.idempotencyKey,c.get('userId')]);
    const row=inserted.rows[0];
    await recordEvent(tx,org,c.get('userId'),systemEvent('REFUND_REQUESTED','REFUND',row.id),'REFUND_REQUESTED','REFUND',row.id);
+   await writeSecurityAudit(tx,{organizationId:org,actorUserId:c.get('userId'),eventType:'FINANCE_REFUND_REQUESTED',outcome:'SUCCESS',requestId:c.get('requestId'),details:{refundId:row.id,invoiceId:d.invoiceId,amountPaise:d.amountPaise,method:d.method}});
    await notifyOrganization(tx,support.rows[0].buyer_organization_id,['CUSTOMER_ADMIN','CUSTOMER_BUYER'],'FINANCE','Refund requested','A refund request has been raised for your support case.','REFUND',row.id,'REFUND_REQUESTED:'+row.id,{refundNumber:row.refund_number,amountPaise:d.amountPaise});
    return {...row,replayed:false};
   });
@@ -67,6 +69,7 @@ export function createRefundRoutes(pool:Pool){
    if(d.status==='FAILED'&&!d.failureNote)throw new BusinessFailure(422,'Failure reason is required');
    const updated=await tx.query('UPDATE refund_requests SET status=$3,approved_by=CASE WHEN $3=$4 THEN $5 ELSE approved_by END,processed_by=CASE WHEN $3 IN ($6,$7) THEN $5 ELSE processed_by END,external_reference=COALESCE($8,external_reference),failure_note=COALESCE($9,failure_note),refunded_at=CASE WHEN $3=$6 THEN now() ELSE refunded_at END,updated_at=now() WHERE id=$1 AND producer_organization_id=$2 RETURNING id,refund_number,status,amount_paise,external_reference,failure_note,refunded_at',[id.data,org,d.status,'APPROVED',c.get('userId'),'REFUNDED','FAILED',d.externalReference??null,d.failureNote??null]);
    await recordEvent(tx,org,c.get('userId'),systemEvent('REFUND_'+d.status,'REFUND',id.data),'REFUND_'+d.status,'REFUND',id.data);
+   await writeSecurityAudit(tx,{organizationId:org,actorUserId:c.get('userId'),eventType:'FINANCE_REFUND_STATUS_CHANGED',outcome:'SUCCESS',requestId:c.get('requestId'),details:{refundId:id.data,refundNumber:String(updated.rows[0].refund_number),fromStatus:from,toStatus:d.status,externalReferenceProvided:Boolean(d.externalReference)}});
    await notifyOrganization(tx,current.rows[0].buyer_organization_id,['CUSTOMER_ADMIN','CUSTOMER_BUYER'],'FINANCE','Refund status updated','Your refund request is now '+d.status.toLowerCase().replaceAll('_',' ')+'.','REFUND',id.data,'REFUND_STATUS:'+id.data+':'+d.status,{status:d.status});
    return updated.rows[0];
   });

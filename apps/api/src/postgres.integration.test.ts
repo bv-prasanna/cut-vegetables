@@ -791,6 +791,9 @@ suite('real PostgreSQL UAT and negative flows',()=>{
   expect(issued.status).toBe(200);
   const summary=await request('/v1/finance/summary','GET',undefined,financeToken);
   expect(summary.status).toBe(200);
+  const financeAudit=await pool.query('SELECT event_type FROM security_audit_events WHERE organization_id=$1 AND event_type LIKE \'FINANCE_%\'',[producerOrg]);
+  const financeEvents=new Set(financeAudit.rows.map(row=>row.event_type));
+  for(const eventType of ['FINANCE_INVOICE_PROVISIONAL_CREATED','FINANCE_RECEIPT_RECORDED','FINANCE_CREDIT_NOTE_DRAFTED','FINANCE_CREDIT_NOTE_APPROVED','FINANCE_REFUND_REQUESTED','FINANCE_REFUND_STATUS_CHANGED'])expect(financeEvents.has(eventType)).toBe(true);
  });
  it('exposes permission-scoped action selectors and keeps driver data assigned-only',async()=>{
   const adminOptions=await request('/v1/ops/action-options');

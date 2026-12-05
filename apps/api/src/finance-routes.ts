@@ -4,6 +4,7 @@ import type {Pool} from 'pg';
 import {canAny,type Role} from './authorization.js';
 import {BusinessFailure,inTransaction,recordEvent,systemEvent,respondError,logInternalError} from './ops-db.js';
 import {notifyOrganization} from './notification-service.js';
+import {writeSecurityAudit} from './security-audit.js';
 import {localDate} from './scheduling.js';
 type Env={Variables:{userId:string;organizationId:string;roles:Role[];requestId?:string}};
 const uuid=z.string().uuid();
@@ -123,6 +124,7 @@ export function createFinanceRoutes(pool:Pool){
     [c.get('organizationId'),o.organization_id,orderId,o.subtotal_paise,o.delivery_fee_paise,o.discount_paise??0,o.total_paise,JSON.stringify({source:'DELIVERED_ORDER',pricing:o.pricing_snapshot,documentNotice:'PROVISIONAL — NOT A GST TAX INVOICE; tax policy approval required'}),c.get('userId')]);
    const invoice=inserted.rows[0];
    await recordEvent(tx,c.get('organizationId'),c.get('userId'),systemEvent('PROVISIONAL_INVOICE_CREATED','INVOICE',invoice.id),'PROVISIONAL_INVOICE_CREATED','INVOICE',invoice.id);
+   await writeSecurityAudit(tx,{organizationId:c.get('organizationId'),actorUserId:c.get('userId'),eventType:'FINANCE_INVOICE_PROVISIONAL_CREATED',outcome:'SUCCESS',requestId:c.get('requestId'),details:{invoiceId:invoice.id,invoiceNumber:String(invoice.invoice_number),totalPaise:Number(invoice.total_paise)}});
    await notifyOrganization(tx,o.organization_id,['CUSTOMER_ADMIN','CUSTOMER_BUYER'],'FINANCE','Invoice prepared','A provisional invoice is available for your delivered order.','INVOICE',invoice.id,'PROVISIONAL_INVOICE:'+invoice.id,{invoiceNumber:invoice.invoice_number});
    return {...invoice,replayed:false};
   });
@@ -148,6 +150,7 @@ export function createFinanceRoutes(pool:Pool){
     await tx.query('INSERT INTO finance_allocations(receipt_id,invoice_id,amount_paise,created_by) VALUES($1,$2,$3,$4)',[receipt.rows[0].id,a.invoiceId,a.amountPaise,c.get('userId')]);allocated+=a.amountPaise;
    }
    await recordEvent(tx,c.get('organizationId'),c.get('userId'),systemEvent('PAYMENT_RECEIPT_RECORDED','RECEIPT',receipt.rows[0].id),'PAYMENT_RECEIPT_RECORDED','RECEIPT',receipt.rows[0].id);
+   await writeSecurityAudit(tx,{organizationId:c.get('organizationId'),actorUserId:c.get('userId'),eventType:'FINANCE_RECEIPT_RECORDED',outcome:'SUCCESS',requestId:c.get('requestId'),details:{receiptId:receipt.rows[0].id,amountPaise:d.amountPaise,paymentMethod:d.paymentMethod,allocationCount:d.allocations.length}});
    await notifyOrganization(tx,d.buyerOrganizationId,['CUSTOMER_ADMIN','CUSTOMER_BUYER'],'FINANCE','Payment received','A payment receipt has been recorded against your supplier account.','RECEIPT',receipt.rows[0].id,'PAYMENT_RECEIPT:'+receipt.rows[0].id,{receiptNumber:receipt.rows[0].receipt_number});
    return {...receipt.rows[0],allocatedPaise:allocated,unallocatedPaise:d.amountPaise-allocated};
   });
@@ -162,7 +165,8 @@ export function createFinanceRoutes(pool:Pool){
    const credits=await tx.query('SELECT COALESCE(sum(amount_paise),0)::bigint AS n FROM finance_credit_notes WHERE invoice_id=$1 AND status<>\'VOID\'',[invoiceId]);
    if(d.amountPaise>Number(invoice.rows[0].total_paise)-Number(paid.rows[0].n)-Number(credits.rows[0].n))throw new BusinessFailure(409,'Credit note exceeds the remaining invoice balance');
    const row=await tx.query('INSERT INTO finance_credit_notes(invoice_id,amount_paise,reason,created_by) VALUES($1,$2,$3,$4) RETURNING id,credit_number,status,amount_paise',[invoiceId,d.amountPaise,d.reason,c.get('userId')]);
-   await recordEvent(tx,c.get('organizationId'),c.get('userId'),systemEvent('CREDIT_NOTE_DRAFTED','CREDIT_NOTE',row.rows[0].id),'CREDIT_NOTE_DRAFTED','CREDIT_NOTE',row.rows[0].id);return row.rows[0];
+   await recordEvent(tx,c.get('organizationId'),c.get('userId'),systemEvent('CREDIT_NOTE_DRAFTED','CREDIT_NOTE',row.rows[0].id),'CREDIT_NOTE_DRAFTED','CREDIT_NOTE',row.rows[0].id);
+   await writeSecurityAudit(tx,{organizationId:c.get('organizationId'),actorUserId:c.get('userId'),eventType:'FINANCE_CREDIT_NOTE_DRAFTED',outcome:'SUCCESS',requestId:c.get('requestId'),details:{creditNoteId:row.rows[0].id,invoiceId,amountPaise:d.amountPaise}});return row.rows[0];
   });return c.json(result,201);
  });
  app.patch('/finance/credit-notes/:creditId/approve',async c=>{
@@ -179,6 +183,7 @@ export function createFinanceRoutes(pool:Pool){
    if(Number(paid.rows[0].n)+Number(credits.rows[0].n)>Number(invoice.rows[0].total_paise))throw new BusinessFailure(409,'Credit note reservations exceed the remaining invoice balance');
    await tx.query('UPDATE finance_credit_notes SET status=\'APPROVED\',approved_by=$2,approved_at=now() WHERE id=$1',[creditId,c.get('userId')]);
    await recordEvent(tx,c.get('organizationId'),c.get('userId'),systemEvent('CREDIT_NOTE_APPROVED','CREDIT_NOTE',creditId),'CREDIT_NOTE_APPROVED','CREDIT_NOTE',creditId);
+   await writeSecurityAudit(tx,{organizationId:c.get('organizationId'),actorUserId:c.get('userId'),eventType:'FINANCE_CREDIT_NOTE_APPROVED',outcome:'SUCCESS',requestId:c.get('requestId'),details:{creditNoteId:creditId,invoiceId:note.rows[0].invoice_id,amountPaise:Number(note.rows[0].amount_paise)}});
    const buyer=await tx.query('SELECT buyer_organization_id FROM finance_invoices WHERE id=$1',[note.rows[0].invoice_id]);
    await notifyOrganization(tx,buyer.rows[0].buyer_organization_id,['CUSTOMER_ADMIN','CUSTOMER_BUYER'],'FINANCE','Credit note approved','A credit note has been approved for your invoice.','CREDIT_NOTE',creditId,'CREDIT_NOTE_APPROVED:'+creditId);return {id:creditId,status:'APPROVED'};
   });return c.json(result);
