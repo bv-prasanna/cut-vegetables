@@ -7,6 +7,7 @@ import {configuredOrigins} from './security-config.js';
 import {loginScope,loginLocked,loginFailed,loginSucceeded,clientLoginScope,consumeClientLoginAttempt} from './login-guard.js';
 import {resolveClientIp} from './client-ip.js';
 import {writeSecurityAudit} from './security-audit.js';
+import {createSecurityAuditRoutes} from './security-audit-routes.js';
 import {createAdminRoutes} from './admin-routes.js';
 import {z} from 'zod';
 import {Pool, type PoolClient} from 'pg';
@@ -285,6 +286,7 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
    return c.json({backupCodes:backup.codes,remainingBackupCodes:backup.codes.length});
   }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}finally{client.release();}
  });
+ app.route('/v1/admin',createSecurityAuditRoutes(pool));
  app.post('/v1/logout',async c=>{
   const verified=await verifyJwt(readBearer(c.req.header('authorization'))??'',secret,clock());
   if(!verified)return c.json(reject('Unauthorized'),401);
