@@ -75,7 +75,7 @@ suite('real PostgreSQL UAT and negative flows',()=>{
    email:adminEmail,password:adminPassword,organizationId:producerOrg
   },'');
   const thirdToken=(await thirdLogin.json() as Login).accessToken;
-  const thirdSessions=await request('/v1/sessions');
+  const thirdSessions=await request('/v1/sessions','GET',undefined,thirdToken);
   const third= (await thirdSessions.json() as {id:string;current:boolean}[]).find(s=>s.current);
   expect(third).toBeTruthy();
   const deleted=await request('/v1/sessions/'+third!.id,'DELETE',undefined,adminToken);
