@@ -177,3 +177,16 @@ A defensible 98% score must be calculated from an approved, versioned requiremen
 6. Recalculate after each release candidate; do not infer a score from test coverage, commit count or green CI.
 
 **Current honest status:** feature breadth is substantial, but a verified numeric percentage against all BRD v3 criteria has not yet been established. FreshPrep remains a private staging candidate, not a production-approved service.
+
+
+### Latest security work batch — session lifecycle and audit
+
+PR #2 has expanded to include:
+- Stable session IDs and session inventory endpoints.
+- Individual session revocation, revoke-other-sessions and Super Admin organisation-wide session revocation.
+- Append-only security audit events with immutable trigger.
+- Privacy-safe hashing of IP/user-agent metadata.
+- Login outcome, throttling and session lifecycle audit events.
+- Unit and PostgreSQL integration tests.
+
+This work is still pending CI and merge. It does not yet close MFA, recovery, invitations or refresh-token rotation.
