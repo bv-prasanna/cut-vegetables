@@ -52,3 +52,17 @@
 ## Current implementation status
 
 This document defines the next work packages; it does not claim these features are implemented. The first code batch now adds client-IP resolution, atomic PostgreSQL IP login throttling, trusted-proxy spoofing tests, a PostgreSQL limit/expiry integration test, and CI dependency/secret/static-analysis gates. These changes remain pending PR CI and review. Account lifecycle features follow only with a secure token delivery and key-management configuration.
+
+
+## Progress update — session lifecycle and audit
+
+Implemented on the security PR (pending CI/merge):
+- Stable session identifier and creation metadata migration.
+- Per-user/per-organisation session listing and single-session revocation.
+- Revoke-other-sessions endpoint and Super Admin organisation-wide session revocation.
+- Append-only security audit table with mutation-blocking trigger.
+- Privacy-safe audit writer hashes source IP and user-agent values and excludes raw credentials/tokens.
+- Login success/failure/throttling and session lifecycle events recorded.
+- Unit and PostgreSQL integration tests added.
+
+Still required: MFA/TOTP and backup codes, password recovery/change, invitation lifecycle, refresh-token rotation/reuse detection, richer audit coverage/retention/alerting, independent penetration test, and production infrastructure evidence.
