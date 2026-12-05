@@ -1,18 +1,21 @@
 import {describe,it,expect,vi} from 'vitest';
+import {Hono} from 'hono';
+import type {Role} from './authorization.js';
 import {createSecurityAuditRoutes} from './security-audit-routes.js';
 
 const organizationId='22222222-2222-4222-8222-222222222222';
 const actorId='11111111-1111-4111-8111-111111111111';
 const event=(id:string,created_at:string)=>({id,organization_id:organizationId,created_at:new Date(created_at),event_type:'LOGIN_SUCCEEDED',outcome:'SUCCESS',actor_user_id:actorId,target_user_id:actorId,session_id:null,source_ip_hash:null,user_agent_hash:null,request_id:null,details:{authMethod:'PASSWORD'}});
 
-function setup(roles:string[],rows:unknown[]=[]){
+function setup(roles:Role[],rows:unknown[]=[]){
  const query=vi.fn().mockResolvedValue({rows,rowCount:rows.length});
  const pool={query} as never;
- const app=createSecurityAuditRoutes(pool);
+ const app=new Hono<{Variables:{userId:string;organizationId:string;roles:Role[];requestId?:string}}>();
  app.use('*',async(c,next)=>{
-  c.set('userId',actorId);c.set('organizationId',organizationId);c.set('roles',roles as never);
+  c.set('userId',actorId);c.set('organizationId',organizationId);c.set('roles',roles);
   await next();
  });
+ app.route('/',createSecurityAuditRoutes(pool));
  return {app,query};
 }
 describe('Super Admin security audit query',()=>{
