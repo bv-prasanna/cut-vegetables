@@ -4,7 +4,8 @@ import {bodyLimit} from 'hono/body-limit';
 import {cors} from 'hono/cors';
 import {secureHeaders} from 'hono/secure-headers';
 import {configuredOrigins} from './security-config.js';
-import {loginScope,loginLocked,loginFailed,loginSucceeded} from './login-guard.js';
+import {loginScope,loginLocked,loginFailed,loginSucceeded,clientLoginScope,consumeClientLoginAttempt} from './login-guard.js';
+import {resolveClientIp} from './client-ip.js';
 import {createAdminRoutes} from './admin-routes.js';
 import {z} from 'zod';
 import {Pool, type PoolClient} from 'pg';
@@ -66,6 +67,12 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
  app.use('*',bodyLimit({maxSize:1024*1024,onError:c=>c.json(reject('Request body too large'),413)}));
  app.get('/health',c=>c.json({status:'ok',mode:'POSTGRES_API'}));
  app.post('/auth/login',async c=>{
+  const clientAddress=resolveClientIp(c.env,c.req.header('x-forwarded-for'),process.env.TRUSTED_PROXY_IPS||'');
+  if(clientAddress){
+   const ipScope=clientLoginScope(clientAddress);
+   if(await loginLocked(pool,ipScope,clock()))return c.json(reject('Too many login attempts. Try again later.'),429);
+   if(await consumeClientLoginAttempt(pool,ipScope,clock()))return c.json(reject('Too many login attempts. Try again later.'),429);
+  }
   const parsed=loginSchema.safeParse(await c.req.json().catch(()=>null));
   if(!parsed.success)return c.json(reject('Invalid login request'),400);
   const {email,password,organizationId}=parsed.data;
