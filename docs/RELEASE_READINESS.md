@@ -70,3 +70,8 @@ The branch remains unmerged; all controls above are PR code and are not active o
 ## Account lifecycle implementation follow-up
 
 PR #2 now includes migration `0026_account_lifecycle.sql`, Resend adapter and password-reset/invitation APIs. Password reset uses generic responses, three requests/account/hour, 30-minute tokens, atomic consumption and all-session revocation. Invitations are organisation-bound, 48-hour, digest-only and single-use; only approved roles can be granted. The email adapter is intentionally disabled until `RESEND_API_KEY`, `EMAIL_FROM` and `PUBLIC_APP_URL` are set. Browser UI, verified sender configuration and real delivery remain unverified. Do not treat API implementation as release approval.
+
+
+## Privileged role lifecycle follow-up
+
+PR #2 now adds organisation-scoped staff role replacement and transactional security audit events for staff/customer creation and role changes. SUPERADMIN cannot be assigned through ordinary staff role management; ADMIN cannot grant ADMIN; the last active Super Admin cannot be removed; self-role changes are rejected. Migration `0027_security_audit_role_changes.sql` must be applied. The change is pending its own full CI run and remains unmerged.

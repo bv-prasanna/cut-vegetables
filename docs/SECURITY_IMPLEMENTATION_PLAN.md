@@ -84,3 +84,11 @@ Security implementation is on PR #2, branch `security/account-lifecycle-hardenin
 - Added organisation-scoped `POST/GET/DELETE /v1/invitations` and public `POST /auth/invitations/accept`. Invitation tokens are digest-only, 48-hour, single-use; role grants are allow-listed, ADMIN cannot grant ADMIN/SUPERADMIN, and SUPERADMIN cannot grant SUPERADMIN. Existing accounts can accept a mailbox-verified invitation without changing their password; new accounts must set a 12+ character password.
 - Added unit checks for email configuration/link safety and PostgreSQL integration tests for reset replay/session revocation, invitation acceptance, role escalation denial and cross-tenant access denial.
 - Deployment remains blocked until the Resend sender domain is verified, secrets are provisioned, browser reset/accept screens are completed, and PostgreSQL CI passes on this commit.
+
+
+## Privileged role lifecycle audit — PR #2 follow-up
+
+- Added organisation-scoped `PATCH /v1/admin/staff/:userId/roles` with allow-listed grants, SUPERADMIN-only ADMIN grant, no SUPERADMIN grant via this route, no self-role change and last-Super-Admin protection.
+- Role replacement and USER_ROLE_CHANGED audit insertion occur in the same PostgreSQL transaction. Staff/customer creation audit events are also transactional.
+- Migration `0027_security_audit_role_changes.sql` extends the append-only security audit event type constraint. PostgreSQL integration tests cover role creation/change, audit evidence, attempted SUPERADMIN escalation and cross-tenant denial.
+- Latest full quality gate #468 passed 7/7 for the BRD/SRS matrix commit; role lifecycle changes are a subsequent code batch and require their own CI run.

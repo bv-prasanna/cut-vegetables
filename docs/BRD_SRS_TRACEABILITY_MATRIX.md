@@ -18,7 +18,7 @@
 | ID | Requirement group | Implementation evidence | Test / acceptance evidence | Status | Remaining work |
 |---|---|---|---|---|---|
 | BRD-01 | Multi-tenant organisations, customer companies, kitchens and memberships | db/migrations/0001_core.sql; apps/api/src/production-app.ts; apps/api/src/admin-routes.ts | PostgreSQL integration; role and tenant denial scenarios | Partial | Full customer account/address/billing lifecycle; exhaustive cross-tenant IDOR matrix |
-| BRD-02 | Server-enforced roles and separation of duties | apps/api/src/authorization.ts; admin, operations and finance route guards | production-auth.test.ts; PostgreSQL permission tests | Partial | Map every permission to every API action; role-change audit and approval; all resource-ID denial tests |
+| BRD-02 | Server-enforced roles and separation of duties | apps/api/src/authorization.ts; admin, operations and finance route guards; PATCH /v1/admin/staff/:userId/roles | production-auth.test.ts; PostgreSQL role-change audit/escalation/tenant tests | Partial | Map every permission to every API action; independent approval/separation-of-duties review; all resource-ID denial tests |
 | BRD-03 | Vegetable/preparation/size catalogue and sellable variants | apps/api/src/catalog-admin.ts; db/migrations/0001_core.sql | Catalogue API and Chromium browser flows | Partial | Actual approved cut photos, measurement axes/tolerances, effective-dated price history, substitution and eligibility UAT |
 | BRD-04 | Customer browse, product detail, cart, slot selection and order confirmation | apps/web/src/CustomerOrderPortal.tsx; apps/api/src/production-app.ts | Chromium checkout/order flows; PostgreSQL lifecycle/idempotency tests | Partial | Full account/kitchen/address UX, alternative-slot UX, order detail/reorder/cancel and customer UAT |
 | BRD-05 | Price/discount snapshot and order integrity | apps/api/src/commercial-pricing.ts; production-app.ts | PostgreSQL price, coupon and idempotency tests | Partial | Effective-date precedence, tax/fee snapshot, policy sign-off and concurrency/property tests |
@@ -77,3 +77,8 @@ A verified 98% score is **not established** by this matrix. These rows are requi
 4. Resolve the mobile persistent-session decision before adding refresh-token rotation or secure token persistence.
 5. Complete business policy approvals, finance/GST/payment integration and operational floor UAT.
 6. Verify infrastructure, backup/restore, monitoring, rollback and independent penetration test.
+
+
+### Latest privileged-role follow-up (pending CI)
+
+Migration 0027 and API code add role-change audit events, tenant-scoped role replacement, restricted role grants, no self-role change and last-Super-Admin protection. Staff/customer account creation and role changes write the security audit row in the same transaction. PostgreSQL integration coverage was added; the next CI run is the acceptance gate.

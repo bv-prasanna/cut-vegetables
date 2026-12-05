@@ -962,6 +962,22 @@ suite('real PostgreSQL UAT and negative flows',()=>{
    for(const [key,value] of Object.entries(oldEnv)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
   }
  });
+ it('audits staff creation and enforces organisation-scoped role changes without Super Admin escalation',async()=>{
+  const email='freshprep-ci-staff-'+Date.now()+'@example.invalid';
+  const created=await request('/admin/staff','POST',{email,password:'FreshPrep-staff-password-2026!',roles:['OPERATOR']});
+  expect(created.status).toBe(201);
+  const staff=await created.json() as {id:string;roles:string[]};
+  expect(staff.roles).toEqual(['OPERATOR']);
+  const escalation=await request('/admin/staff/'+staff.id+'/roles','PATCH',{roles:['SUPERADMIN']});
+  expect(escalation.status).toBe(403);
+  const changed=await request('/admin/staff/'+staff.id+'/roles','PATCH',{roles:['QC']});
+  expect(changed.status).toBe(200);
+  const membership=await pool.query('SELECT role FROM memberships WHERE user_id=$1 AND organization_id=$2',[staff.id,producerOrg]);
+  expect(membership.rows).toEqual([{role:'QC'}]);
+  const audit=await pool.query("SELECT event_type FROM security_audit_events WHERE target_user_id=$1 AND event_type IN ('STAFF_ACCOUNT_CREATED','USER_ROLE_CHANGED') ORDER BY created_at",[staff.id]);
+  expect(audit.rows.map(row=>row.event_type)).toEqual(['STAFF_ACCOUNT_CREATED','USER_ROLE_CHANGED']);
+  expect((await request('/admin/staff/'+staff.id+'/roles','PATCH',{roles:['OPERATOR']},customerToken)).status).toBe(403);
+ });
  it('allows only Super Admin to revoke every active session in its organisation',async()=>{
   const customerDenied=await request('/v1/admin/sessions/revoke-all','POST',{},customerToken);
   expect(customerDenied.status).toBe(403);

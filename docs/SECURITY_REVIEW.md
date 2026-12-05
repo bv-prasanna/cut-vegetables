@@ -152,3 +152,11 @@ Limitations: MFA is opt-in unless `MFA_ENFORCE_ROLES` is configured. The code ha
 - Added `email_verified_at` set only after successful mailbox proof through a one-time reset or invitation link.
 - Automated checks added for email URL/config safety and real-PostgreSQL reset/invitation workflows, replay, role escalation and tenant access.
 - Outstanding: browser UI for `/reset-password` and `/accept-invitation`, Resend sender-domain verification/secrets, actual delivery testing, invitation expiry cleanup job, and independent review of account recovery policy. These changes remain on unmerged PR #2.
+
+
+## Privileged account and role audit coverage — PR #2 follow-up
+
+- Added organisation-scoped staff role updates through the administrator API. Role grants are allow-listed; SUPERADMIN cannot be granted through ordinary staff management, and ADMIN cannot grant ADMIN or SUPERADMIN.
+- The role-change transaction locks the target account and membership rows, prevents self-role changes, prevents removal of the last active Super Admin, replaces only memberships in the authenticated organisation, and writes USER_ROLE_CHANGED in the same database transaction.
+- Staff and customer account creation now write security audit events in the same transaction as account/membership creation.
+- Added migration `0027_security_audit_role_changes.sql` and PostgreSQL integration coverage for staff creation, role-change audit, escalation denial and tenant denial.

@@ -210,4 +210,9 @@ The 98% score is still **not verified**: it must be calculated from the approved
 - Resend adapter requires `RESEND_API_KEY`, `EMAIL_FROM`, `PUBLIC_APP_URL`; missing configuration disables delivery safely.
 - Reset API: generic response, 30-minute digest-only one-time token, per-account request cap, atomic password update and revocation of all sessions/MFA challenges.
 - Invitation API: tenant-bound 48-hour digest-only token, allow-listed roles, ADMIN/SUPERADMIN grant restrictions, revocation/listing and one-time acceptance; new users set a 12+ character password.
-- PostgreSQL CI tests cover token replay, session revocation, role escalation and tenant denial. This code is pending CI and remains on PR #2. Web reset/accept screens and live provider verification remain open.
+- PostgreSQL CI tests cover token replay, session revocation, role escalation and tenant denial. This code passed full quality gate #467 (7/7) and remains on PR #2. Web reset/accept screens and live provider verification remain open.
+
+
+### Privileged account-role audit follow-up — PR #2
+
+Added `PATCH /v1/admin/staff/:userId/roles`, transactional USER_ROLE_CHANGED audit, transactional staff/customer creation audit, role-grant allow-list, no self-role change and last-active-Super-Admin protection. Migration `0027_security_audit_role_changes.sql` and PostgreSQL negative tests are included. Full CI for this code batch is pending; no 98% completion claim is made.
