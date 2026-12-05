@@ -864,7 +864,7 @@ suite('real PostgreSQL UAT and negative flows',()=>{
  it('exposes organisation-scoped security audit events only to Super Admin',async()=>{
   const page=await request('/v1/admin/security-events?limit=5');
   expect(page.status).toBe(200);
-  const body=await page.json() as {events:{event_type:string;source_ip_hash:string|null;user_agent_hash:string|null}[];hasMore:boolean;nextCursor:string|null};
+  const body=await page.json() as {events:{event_type:string;source_ip_hash:string|null;user_agent_hash:string|null}[]};
   expect(body.events.length).toBeLessThanOrEqual(5);
   expect(body.events.some(row=>row.event_type==='LOGIN_SUCCEEDED')).toBe(true);
   expect((await request('/v1/admin/security-events?limit=101')).status).toBe(400);
