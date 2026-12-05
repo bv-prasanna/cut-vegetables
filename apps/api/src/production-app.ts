@@ -32,7 +32,7 @@ import {createLoyaltyRoutes} from './loyalty-routes.js';
 import {createNotificationRoutes} from './notification-routes.js';
 import {createRefundRoutes} from './refund-routes.js';
 import {notifyOrganization} from './notification-service.js';
-type Context={Variables:{userId:string;organizationId:string;roles:Role[];requestId:string}};
+type Context={Variables:{userId:string;organizationId:string;roles:Role[];requestId:string;sessionId:string}};
 const loginSchema=z.object({email:z.string().email().max(254),password:z.string().min(1).max(1024),organizationId:z.string().uuid()});
 const orderSchema=z.object({
  kitchenId:z.string().uuid(),slotId:z.string().uuid(),
@@ -91,8 +91,8 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
   }
   await loginSucceeded(pool,scope);
   const issued=await issueJwt(secret,user.id,organizationId,clock());
-  await pool.query('INSERT INTO auth_sessions(user_id,organization_id,token_hash,expires_at) VALUES($1,$2,$3,$4)',[
-   user.id,organizationId,issued.sessionHash,new Date(clock().getTime()+issued.expiresInSeconds*1000)
+  await pool.query('INSERT INTO auth_sessions(session_id,user_id,organization_id,token_hash,created_at,expires_at) VALUES($1,$2,$3,$4,$5,$6)',[
+   issued.sessionId,user.id,organizationId,issued.sessionHash,clock(),new Date(clock().getTime()+issued.expiresInSeconds*1000)
   ]);
   return c.json({tokenType:'Bearer',accessToken:issued.accessToken,token:issued.accessToken,expiresInSeconds:issued.expiresInSeconds});
  });
@@ -101,7 +101,7 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
   if(!token)return c.json(reject('Unauthorized'),401);
   const verified=await verifyJwt(token,secret,clock());
   if(!verified)return c.json(reject('Unauthorized'),401);
-  const q=await pool.query<{user_id:string;organization_id:string;role:string}>(`SELECT s.user_id,s.organization_id,m.role FROM auth_sessions s
+  const q=await pool.query<{user_id:string;organization_id:string;role:string;session_id:string}>(`SELECT s.user_id,s.organization_id,m.role,s.session_id FROM auth_sessions s
  JOIN users u ON u.id=s.user_id AND u.active=true
  JOIN memberships m ON m.user_id=s.user_id AND m.organization_id=s.organization_id
  WHERE s.token_hash=$1 AND s.user_id=$2 AND s.organization_id=$3
@@ -111,7 +111,7 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
   if(!q.rowCount)return c.json(reject('Unauthorized'),401);
   const roles=q.rows.map(r=>r.role).filter(isRole);
   if(!roles.length)return c.json(reject('Forbidden'),403);
-  c.set('userId',q.rows[0].user_id);c.set('organizationId',q.rows[0].organization_id);c.set('roles',roles);
+  c.set('userId',q.rows[0].user_id);c.set('organizationId',q.rows[0].organization_id);c.set('roles',roles);c.set('sessionId',q.rows[0].session_id);
   await next();
  });
  app.post('/v1/logout',async c=>{
@@ -119,6 +119,51 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
   if(!verified)return c.json(reject('Unauthorized'),401);
   await pool.query('UPDATE auth_sessions SET revoked_at=$2 WHERE token_hash=$1',[verified.sessionHash,clock()]);
   return c.json({ok:true});
+ });
+ app.get('/v1/sessions',async c=>{
+  const result=await pool.query<{session_id:string;created_at:Date;last_seen_at:Date|null;expires_at:Date;revoked_at:Date|null}>(
+   `SELECT session_id,created_at,last_seen_at,expires_at,revoked_at
+    FROM auth_sessions WHERE user_id=$1 AND organization_id=$2
+    ORDER BY created_at DESC LIMIT 50`,
+   [c.get('userId'),c.get('organizationId')]
+  );
+  return c.json(result.rows.map(session=>({
+   id:session.session_id,current:session.session_id===c.get('sessionId'),
+   createdAt:session.created_at,lastSeenAt:session.last_seen_at,
+   expiresAt:session.expires_at,revokedAt:session.revoked_at,
+   active:!session.revoked_at&&new Date(session.expires_at)>clock()
+  })));
+ });
+ app.delete('/v1/sessions/:sessionId',async c=>{
+  const sessionId=c.req.param('sessionId');
+  if(!z.string().uuid().safeParse(sessionId).success)return c.json(reject('Invalid session ID'),400);
+  const result=await pool.query(
+   `UPDATE auth_sessions SET revoked_at=$4
+    WHERE session_id=$1 AND user_id=$2 AND organization_id=$3 AND revoked_at IS NULL
+    RETURNING session_id`,
+   [sessionId,c.get('userId'),c.get('organizationId'),clock()]
+  );
+  return result.rowCount?c.json({ok:true,revokedSessionId:sessionId}):c.json(reject('Active session not found'),404);
+ });
+ app.post('/v1/sessions/revoke-others',async c=>{
+  const result=await pool.query(
+   `UPDATE auth_sessions SET revoked_at=$4
+    WHERE user_id=$1 AND organization_id=$2 AND session_id<>$3
+     AND revoked_at IS NULL AND expires_at>$4
+    RETURNING session_id`,
+   [c.get('userId'),c.get('organizationId'),c.get('sessionId'),clock()]
+  );
+  return c.json({ok:true,revokedCount:result.rowCount??0});
+ });
+ app.post('/v1/admin/sessions/revoke-all',async c=>{
+  if(!c.get('roles').includes('SUPERADMIN'))return c.json(reject('Forbidden'),403);
+  const result=await pool.query(
+   `UPDATE auth_sessions SET revoked_at=$2
+    WHERE organization_id=$1 AND revoked_at IS NULL AND expires_at>$2
+    RETURNING session_id`,
+   [c.get('organizationId'),clock()]
+  );
+  return c.json({ok:true,revokedCount:result.rowCount??0});
  });
  app.get('/v1/me',c=>c.json({
   userId:c.get('userId'),organizationId:c.get('organizationId'),roles:c.get('roles')
