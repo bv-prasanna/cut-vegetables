@@ -57,3 +57,8 @@ PR [#2](https://github.com/bv-prasanna/cut-vegetables/pull/2) adds trusted-proxy
 ## Session security and audit additions — pending PR validation
 
 PR #2 now also includes per-user session inventory, individual revocation, revoke-other-sessions, Super Admin organisation-wide revocation and an append-only security audit ledger. The new migrations are `0020_auth_session_inventory.sql` and `0021_security_audit_events.sql`. PostgreSQL integration tests assert session invalidation and audit immutability. Do not deploy before the latest complete CI run passes and PR #2 is reviewed/merged.
+
+
+## MFA and account-security UI — pending PR validation
+
+The security branch adds TOTP MFA enrollment/login challenge/recovery codes and a web Security workspace. MFA is opt-in by default. Privileged-role enforcement is staged with `MFA_ENFORCE_ROLES` and must not be enabled until all existing privileged users have enrolled and client login UX is validated. Mobile MFA UX, recovery-code regeneration, key rotation runbook, password recovery, invitations and refresh-token rotation remain open.
