@@ -66,3 +66,22 @@ Implemented on the security PR (pending CI/merge):
 - Unit and PostgreSQL integration tests added.
 
 Still required: MFA/TOTP and backup codes, password recovery/change, invitation lifecycle, refresh-token rotation/reuse detection, richer audit coverage/retention/alerting, independent penetration test, and production infrastructure evidence.
+
+
+## MFA implementation progress (security branch; pending CI/merge)
+
+Implemented:
+- TOTP enrollment, encrypted secret storage and authenticator provisioning URI.
+- TOTP verification on login through short-lived single-use challenges.
+- Five-attempt challenge lockout and replay prevention.
+- One-time hashed recovery codes.
+- Password re-authentication for enrollment and disable.
+- Optional role enforcement through `MFA_ENFORCE_ROLES`, intended for staged rollout after privileged users have enrolled.
+- Web login challenge handling and account Security workspace.
+
+Still required:
+- Recovery-code regeneration and MFA recovery/administrator-assisted reset policy.
+- Secure encryption-key rotation and emergency recovery runbook.
+- Decide and approve mandatory roles, then enable the enforcement setting after enrolment.
+- Mobile login challenge UX and secure token storage review.
+- Independent review of the MFA implementation.
