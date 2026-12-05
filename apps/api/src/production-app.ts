@@ -10,7 +10,8 @@ import {writeSecurityAudit} from './security-audit.js';
 import {createAdminRoutes} from './admin-routes.js';
 import {z} from 'zod';
 import {Pool, type PoolClient} from 'pg';
-import {passwordMatches} from './security.js';
+import {passwordMatches,newSessionToken,digestToken} from './security.js';
+import {generateTotpSecret,encryptTotpSecret,decryptTotpSecret,verifyTotp,generateBackupCodes,consumeBackupCode,totpUri} from './mfa.js';
 import {issueJwt,verifyJwt,readBearer,jwtKey} from './jwt-auth.js';
 import {isRole,canAny,type Role} from './authorization.js';
 import {geoEventSchema} from './geo-events.js';
@@ -98,6 +99,15 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
    await writeSecurityAudit(pool,{organizationId,actorUserId:user.id,targetUserId:user.id,eventType:'LOGIN_FAILED',outcome:'FAILURE',sourceIp:clientAddress,userAgent:c.req.header('user-agent'),requestId:c.get('requestId'),details:{reason:'MEMBERSHIP_MISMATCH'}});
    return c.json(reject('Invalid credentials'),401);
   }
+  const mfaState=await pool.query<{enabled:boolean}>(
+   'SELECT enabled FROM user_mfa WHERE user_id=$1 AND organization_id=$2',[user.id,organizationId]
+  );
+  if(mfaState.rows[0]?.enabled){
+   const challengeToken=newSessionToken();
+   await pool.query('INSERT INTO auth_mfa_challenges(challenge_hash,user_id,organization_id,expires_at) VALUES($1,$2,$3,$4)',
+    [digestToken(challengeToken),user.id,organizationId,new Date(clock().getTime()+5*60_000)]);
+   return c.json({mfaRequired:true,challengeToken,expiresInSeconds:300},202);
+  }
   await loginSucceeded(pool,scope);
   const issued=await issueJwt(secret,user.id,organizationId,clock());
   await pool.query('INSERT INTO auth_sessions(session_id,user_id,organization_id,token_hash,created_at,expires_at) VALUES($1,$2,$3,$4,$5,$6)',[
@@ -106,6 +116,114 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
   await writeSecurityAudit(pool,{organizationId,actorUserId:user.id,targetUserId:user.id,sessionId:issued.sessionId,eventType:'LOGIN_SUCCEEDED',outcome:'SUCCESS',sourceIp:clientAddress,userAgent:c.req.header('user-agent'),requestId:c.get('requestId'),details:{authMethod:'PASSWORD'}});
   await writeSecurityAudit(pool,{organizationId,actorUserId:user.id,targetUserId:user.id,sessionId:issued.sessionId,eventType:'SESSION_CREATED',outcome:'SUCCESS',sourceIp:clientAddress,userAgent:c.req.header('user-agent'),requestId:c.get('requestId')});
   return c.json({tokenType:'Bearer',accessToken:issued.accessToken,token:issued.accessToken,expiresInSeconds:issued.expiresInSeconds});
+ });
+ app.post('/auth/mfa/verify',async c=>{
+  const parsed=z.object({challengeToken:z.string().min(32).max(200),code:z.string().min(6).max(32)}).safeParse(await c.req.json().catch(()=>null));
+  if(!parsed.success)return c.json(reject('Invalid MFA verification request'),400);
+  const client=await pool.connect();
+  let userId='',organizationId='',sessionId='';
+  try{
+   await client.query('BEGIN');
+   const challenge=await client.query<{user_id:string;organization_id:string;failed_attempts:number}>(
+    `SELECT user_id,organization_id,failed_attempts FROM auth_mfa_challenges
+     WHERE challenge_hash=$1 AND consumed_at IS NULL AND expires_at>$2 AND failed_attempts<5 FOR UPDATE`,
+    [digestToken(parsed.data.challengeToken),clock()]
+   );
+   if(!challenge.rowCount){await client.query('ROLLBACK');return c.json(reject('MFA challenge is invalid or expired'),401);}
+   userId=challenge.rows[0].user_id;organizationId=challenge.rows[0].organization_id;
+   const mfa=await client.query<{encrypted_secret:string;last_totp_counter:string;backup_code_hashes:string[];enabled:boolean}>(
+    'SELECT encrypted_secret,last_totp_counter,backup_code_hashes,enabled FROM user_mfa WHERE user_id=$1 AND organization_id=$2 FOR UPDATE',
+    [userId,organizationId]
+   );
+   if(!mfa.rowCount||!mfa.rows[0].enabled){await client.query('ROLLBACK');return c.json(reject('MFA challenge is invalid or expired'),401);}
+   let acceptedCounter:number|null=null,remainingCodes:string[]|null=null;
+   const secret=decryptTotpSecret(mfa.rows[0].encrypted_secret,process.env.MFA_ENCRYPTION_KEY);
+   acceptedCounter=verifyTotp(secret,parsed.data.code,clock(),Number(mfa.rows[0].last_totp_counter));
+   if(acceptedCounter===null)remainingCodes=consumeBackupCode(parsed.data.code,mfa.rows[0].backup_code_hashes);
+   if(acceptedCounter===null&&remainingCodes===null){
+    const failed=challenge.rows[0].failed_attempts+1;
+    await client.query('UPDATE auth_mfa_challenges SET failed_attempts=$2,consumed_at=CASE WHEN $2>=5 THEN $3 ELSE consumed_at END WHERE challenge_hash=$1',
+     [digestToken(parsed.data.challengeToken),failed,clock()]);
+    await client.query('COMMIT');
+    await writeSecurityAudit(pool,{organizationId,actorUserId:userId,targetUserId:userId,eventType:'LOGIN_FAILED',outcome:'FAILURE',requestId:c.get('requestId'),details:{reason:'MFA_VERIFICATION_FAILED'}});
+    return c.json(reject('Invalid MFA code'),401);
+   }
+   if(acceptedCounter!==null){
+    await client.query('UPDATE user_mfa SET last_totp_counter=$3,updated_at=$4 WHERE user_id=$1 AND organization_id=$2',[userId,organizationId,acceptedCounter,clock()]);
+   }else{
+    await client.query('UPDATE user_mfa SET backup_code_hashes=$3,updated_at=$4 WHERE user_id=$1 AND organization_id=$2',[userId,organizationId,remainingCodes,clock()]);
+   }
+   await client.query('UPDATE auth_mfa_challenges SET consumed_at=$2 WHERE challenge_hash=$1',[digestToken(parsed.data.challengeToken),clock()]);
+   const user=await client.query<{email:string}>('SELECT email FROM users WHERE id=$1',[userId]);
+   await client.query('COMMIT');
+   await loginSucceeded(pool,loginScope(user.rows[0].email,organizationId));
+   const issued=await issueJwt(secret,userId,organizationId,clock());
+   sessionId=issued.sessionId;
+   await pool.query('INSERT INTO auth_sessions(session_id,user_id,organization_id,token_hash,created_at,expires_at) VALUES($1,$2,$3,$4,$5,$6)',[
+    issued.sessionId,userId,organizationId,issued.sessionHash,clock(),new Date(clock().getTime()+issued.expiresInSeconds*1000)
+   ]);
+   await writeSecurityAudit(pool,{organizationId,actorUserId:userId,targetUserId:userId,sessionId,eventType:'LOGIN_SUCCEEDED',outcome:'SUCCESS',requestId:c.get('requestId'),details:{authMethod:acceptedCounter!==null?'PASSWORD_TOTP':'PASSWORD_BACKUP_CODE'}});
+   await writeSecurityAudit(pool,{organizationId,actorUserId:userId,targetUserId:userId,sessionId,eventType:'SESSION_CREATED',outcome:'SUCCESS',requestId:c.get('requestId')});
+   return c.json({tokenType:'Bearer',accessToken:issued.accessToken,token:issued.accessToken,expiresInSeconds:issued.expiresInSeconds});
+  }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}finally{client.release();}
+ });
+ app.get('/v1/mfa/status',async c=>{
+  const result=await pool.query<{enabled:boolean;backup_code_count:number}>(
+   `SELECT enabled,cardinality(backup_code_hashes)::int AS backup_code_count
+    FROM user_mfa WHERE user_id=$1 AND organization_id=$2`,
+   [c.get('userId'),c.get('organizationId')]
+  );
+  return c.json({enabled:Boolean(result.rows[0]?.enabled),remainingBackupCodes:result.rows[0]?.backup_code_count??0});
+ });
+ app.post('/v1/mfa/enrol',async c=>{
+  const parsed=z.object({password:z.string().min(1).max(1024)}).safeParse(await c.req.json().catch(()=>null));
+  if(!parsed.success)return c.json(reject('Password is required'),400);
+  const user=await pool.query<{email:string;password_hash:string}>('SELECT email,password_hash FROM users WHERE id=$1 AND active=true',[c.get('userId')]);
+  if(!user.rowCount||!passwordMatches(parsed.data.password,user.rows[0].password_hash))return c.json(reject('Re-authentication failed'),401);
+  const existing=await pool.query<{enabled:boolean}>('SELECT enabled FROM user_mfa WHERE user_id=$1 AND organization_id=$2',[c.get('userId'),c.get('organizationId')]);
+  if(existing.rows[0]?.enabled)return c.json(reject('MFA is already enabled'),409);
+  const secretValue=generateTotpSecret();
+  const encrypted=encryptTotpSecret(secretValue,process.env.MFA_ENCRYPTION_KEY);
+  await pool.query(`INSERT INTO user_mfa(user_id,organization_id,encrypted_secret,enabled,backup_code_hashes,last_totp_counter,pending_expires_at,updated_at)
+   VALUES($1,$2,$3,false,'{}',-1,$4,$5)
+   ON CONFLICT(user_id,organization_id) DO UPDATE SET encrypted_secret=EXCLUDED.encrypted_secret,
+    enabled=false,backup_code_hashes='{}',last_totp_counter=-1,pending_expires_at=EXCLUDED.pending_expires_at,updated_at=EXCLUDED.updated_at`,
+   [c.get('userId'),c.get('organizationId'),encrypted,new Date(clock().getTime()+10*60_000),clock()]);
+  await writeSecurityAudit(pool,{organizationId:c.get('organizationId'),actorUserId:c.get('userId'),targetUserId:c.get('userId'),eventType:'MFA_ENROLLED',outcome:'SUCCESS',requestId:c.get('requestId')});
+  return c.json({secret:secretValue,otpauthUri:totpUri(secretValue,user.rows[0].email),expiresInSeconds:600});
+ });
+ app.post('/v1/mfa/confirm',async c=>{
+  const parsed=z.object({code:z.string().regex(/^\d{6}$/)}).safeParse(await c.req.json().catch(()=>null));
+  if(!parsed.success)return c.json(reject('A six-digit authenticator code is required'),400);
+  const mfa=await pool.query<{encrypted_secret:string;pending_expires_at:Date|null;enabled:boolean}>(
+   'SELECT encrypted_secret,pending_expires_at,enabled FROM user_mfa WHERE user_id=$1 AND organization_id=$2',
+   [c.get('userId'),c.get('organizationId')]);
+  if(!mfa.rowCount||mfa.rows[0].enabled||!mfa.rows[0].pending_expires_at||new Date(mfa.rows[0].pending_expires_at)<=clock())return c.json(reject('MFA enrollment is not pending or has expired'),409);
+  const secretValue=decryptTotpSecret(mfa.rows[0].encrypted_secret,process.env.MFA_ENCRYPTION_KEY);
+  const counter=verifyTotp(secretValue,parsed.data.code,clock(),-1);
+  if(counter===null)return c.json(reject('Invalid authenticator code'),401);
+  const backup=generateBackupCodes();
+  await pool.query(`UPDATE user_mfa SET enabled=true,backup_code_hashes=$3,last_totp_counter=$4,pending_expires_at=NULL,updated_at=$5
+   WHERE user_id=$1 AND organization_id=$2`,[c.get('userId'),c.get('organizationId'),backup.hashes,counter,clock()]);
+  await writeSecurityAudit(pool,{organizationId:c.get('organizationId'),actorUserId:c.get('userId'),targetUserId:c.get('userId'),eventType:'MFA_ENABLED',outcome:'SUCCESS',requestId:c.get('requestId')});
+  return c.json({enabled:true,backupCodes:backup.codes});
+ });
+ app.post('/v1/mfa/disable',async c=>{
+  const parsed=z.object({password:z.string().min(1).max(1024),code:z.string().min(6).max(32)}).safeParse(await c.req.json().catch(()=>null));
+  if(!parsed.success)return c.json(reject('Password and authenticator or recovery code are required'),400);
+  const user=await pool.query<{password_hash:string}>('SELECT password_hash FROM users WHERE id=$1 AND active=true',[c.get('userId')]);
+  if(!user.rowCount||!passwordMatches(parsed.data.password,user.rows[0].password_hash))return c.json(reject('Re-authentication failed'),401);
+  const mfa=await pool.query<{encrypted_secret:string;last_totp_counter:string;backup_code_hashes:string[]}>(
+   'SELECT encrypted_secret,last_totp_counter,backup_code_hashes FROM user_mfa WHERE user_id=$1 AND organization_id=$2 AND enabled=true',
+   [c.get('userId'),c.get('organizationId')]);
+  if(!mfa.rowCount)return c.json(reject('MFA is not enabled'),409);
+  const secretValue=decryptTotpSecret(mfa.rows[0].encrypted_secret,process.env.MFA_ENCRYPTION_KEY);
+  const valid=verifyTotp(secretValue,parsed.data.code,clock(),Number(mfa.rows[0].last_totp_counter))!==null
+   ||consumeBackupCode(parsed.data.code,mfa.rows[0].backup_code_hashes)!==null;
+  if(!valid)return c.json(reject('Invalid authenticator or recovery code'),401);
+  await pool.query('DELETE FROM user_mfa WHERE user_id=$1 AND organization_id=$2',[c.get('userId'),c.get('organizationId')]);
+  await writeSecurityAudit(pool,{organizationId:c.get('organizationId'),actorUserId:c.get('userId'),targetUserId:c.get('userId'),eventType:'MFA_DISABLED',outcome:'SUCCESS',requestId:c.get('requestId')});
+  return c.json({enabled:false});
  });
  app.use('/v1/*',async(c,next)=>{
   const token=readBearer(c.req.header('authorization'));
