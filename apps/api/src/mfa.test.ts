@@ -20,6 +20,16 @@ describe('TOTP MFA primitives',()=>{
   expect(()=>decryptTotpSecret([parts[0],Buffer.from('short').toString('base64url'),parts[2],parts[3]].join('.'),key)).toThrow(/Invalid encrypted MFA secret/);
   expect(()=>encryptTotpSecret(secret,'short')).toThrow();
  });
+ it('decrypts with the previous key during a controlled rotation and re-encrypts with the current key',()=>{
+  const secret=generateTotpSecret();
+  const previousKey='previous-mfa-encryption-key-32-bytes-min';
+  const currentKey='current-mfa-encryption-key-32-bytes-min';
+  const legacyCiphertext=encryptTotpSecret(secret,previousKey);
+  expect(decryptTotpSecret(legacyCiphertext,currentKey,previousKey)).toBe(secret);
+  expect(()=>decryptTotpSecret(legacyCiphertext,currentKey,undefined)).toThrow();
+  const rotated=encryptTotpSecret(decryptTotpSecret(legacyCiphertext,currentKey,previousKey),currentKey);
+  expect(decryptTotpSecret(rotated,currentKey,previousKey)).toBe(secret);
+ });
  it('creates single-use backup codes and consumes only the matching code',()=>{
   const {codes,hashes}=generateBackupCodes();
   expect(codes).toHaveLength(10);
