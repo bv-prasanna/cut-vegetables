@@ -1,6 +1,9 @@
+import {randomUUID} from 'node:crypto';
 import {Hono} from 'hono';
+import {bodyLimit} from 'hono/body-limit';
 import {cors} from 'hono/cors';
 import {secureHeaders} from 'hono/secure-headers';
+import {configuredOrigins} from './security-config.js';
 import {loginScope,loginLocked,loginFailed,loginSucceeded} from './login-guard.js';
 import {createAdminRoutes} from './admin-routes.js';
 import {z} from 'zod';
@@ -28,7 +31,7 @@ import {createLoyaltyRoutes} from './loyalty-routes.js';
 import {createNotificationRoutes} from './notification-routes.js';
 import {createRefundRoutes} from './refund-routes.js';
 import {notifyOrganization} from './notification-service.js';
-type Context={Variables:{userId:string;organizationId:string;roles:Role[]}};
+type Context={Variables:{userId:string;organizationId:string;roles:Role[];requestId:string}};
 const loginSchema=z.object({email:z.string().email().max(254),password:z.string().min(1).max(1024),organizationId:z.string().uuid()});
 const orderSchema=z.object({
  kitchenId:z.string().uuid(),slotId:z.string().uuid(),
@@ -44,21 +47,23 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
  const secret=jwtSecret??'';
  jwtKey(secret); // Fail closed at startup. Never deploy with an implicit secret.
  const app=new Hono<Context>();
- const allowedOrigins=new Set((process.env.ALLOWED_ORIGINS||'').split(',').map(s=>s.trim()).filter(Boolean));
- if(process.env.NODE_ENV==='production'&&!allowedOrigins.size)
-  throw new Error('ALLOWED_ORIGINS must list exact HTTPS frontend origins in production');
- if(process.env.NODE_ENV!=='production'){
-  allowedOrigins.add('http://127.0.0.1:5173');
-  allowedOrigins.add('http://localhost:5173');
- }
+ const allowedOrigins=configuredOrigins(process.env.ALLOWED_ORIGINS||'',process.env.NODE_ENV==='production');
+ app.use('*',async(c,next)=>{
+  const requestId=randomUUID();
+  c.set('requestId',requestId);
+  c.header('X-Correlation-ID',requestId);
+  await next();
+ });
  app.use('*',cors({
-  origin:[...allowedOrigins],
+  origin:allowedOrigins,
   allowMethods:['GET','POST','PATCH','DELETE','OPTIONS'],
   allowHeaders:['Content-Type','Authorization'],
+  exposeHeaders:['X-Correlation-ID'],
   maxAge:600
  }));
  app.use('*',secureHeaders());
  app.use('*',async(c,next)=>{c.header('Cache-Control','no-store');await next();});
+ app.use('*',bodyLimit({maxSize:1024*1024,onError:c=>c.json(reject('Request body too large'),413)}));
  app.get('/health',c=>c.json({status:'ok',mode:'POSTGRES_API'}));
  app.post('/auth/login',async c=>{
   const parsed=loginSchema.safeParse(await c.req.json().catch(()=>null));
@@ -280,7 +285,10 @@ export function createProductionApp(pool:Pool,clock:()=>Date=()=>new Date(),jwtS
  app.route('/v1',createDeliveryExceptionRoutes(pool));
  app.route('/v1',createStaffBoardRoutes(pool));
  app.route('/',createMarketingRoutes(pool,clock));
- app.onError((err,c)=>{console.error('API error',err.message);return c.json(reject('Internal server error'),500);});
+ app.onError((err,c)=>{
+  console.error(JSON.stringify({level:'error',event:'api_unhandled_error',requestId:c.get('requestId'),errorType:err.name||'Error'}));
+  return c.json({error:'Internal server error',requestId:c.get('requestId')},500);
+ });
  return app;
 }
 async function insertGeoEvent(client:PoolClient,event:z.infer<typeof geoEventSchema>,organizationId:string,userId:string){

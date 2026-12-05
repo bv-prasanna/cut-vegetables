@@ -2,6 +2,7 @@ import {describe,it,expect} from 'vitest';
 import type {Pool} from 'pg';
 import {passwordHash} from './security.js';
 import {createProductionApp} from './production-app.js';
+import {configuredOrigins} from './security-config.js';
 
 const secret='test-only-jwt-secret-for-freshprep-do-not-use-in-deployment';
 const userId='11111111-1111-4111-8111-111111111111';
@@ -44,6 +45,28 @@ describe('PostgreSQL JWT API contract',()=>{
  it('rejects startup without a configured strong secret',()=>{
   const {pool}=createMockPool();
   expect(()=>createProductionApp(pool,()=>now,'weak')).toThrow('JWT_SECRET');
+ });
+ it('rejects non-HTTPS, wildcard and non-origin production CORS entries',()=>{
+  expect(()=>configuredOrigins('http://app.example.com',true)).toThrow('HTTPS');
+  expect(()=>configuredOrigins('*',true)).toThrow('wildcard');
+  expect(()=>configuredOrigins('https://app.example.com/path',true)).toThrow('origin');
+  expect(configuredOrigins('https://app.example.com,https://admin.example.com',true)).toEqual(['https://app.example.com','https://admin.example.com']);
+ });
+ it('adds server-generated correlation IDs and standard security headers',async()=>{
+  const {pool}=createMockPool();
+  const app=createProductionApp(pool,()=>now,secret);
+  const response=await app.request('/health');
+  expect(response.headers.get('X-Correlation-ID')).toMatch(/^[0-9a-f-]{36}$/i);
+  expect(response.headers.get('X-Frame-Options')).toBe('SAMEORIGIN');
+  expect(response.headers.get('Cache-Control')).toBe('no-store');
+ });
+ it('rejects oversized JSON bodies before login parsing',async()=>{
+  const {pool,log}=createMockPool();
+  const app=createProductionApp(pool,()=>now,secret);
+  const response=await app.request('/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:' '.repeat(1024*1024+1)});
+  expect(response.status).toBe(413);
+  expect(log).toHaveLength(0);
+  expect(response.headers.get('X-Correlation-ID')).toBeTruthy();
  });
  it('issues JWT and validates user/organization/session from database for /v1/me',async()=>{
   const {pool,password}=createMockPool();
