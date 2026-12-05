@@ -75,3 +75,8 @@ PR #2 now includes migration `0026_account_lifecycle.sql`, Resend adapter and pa
 ## Privileged role lifecycle follow-up
 
 PR #2 now adds organisation-scoped staff role replacement and transactional security audit events for staff/customer creation and role changes. SUPERADMIN cannot be assigned through ordinary staff role management; ADMIN cannot grant ADMIN; the last active Super Admin cannot be removed; self-role changes are rejected. Migration `0027_security_audit_role_changes.sql` must be applied. The change is pending its own full CI run and remains unmerged.
+
+
+### Account lifecycle UX verification update
+
+The reset/accept pages and Team Management invitation/revocation UI are implemented and Chromium UAT passed as part of quality gate #475 (7/7 jobs). Production remains blocked on Resend sender verification, secret provisioning, real delivery validation and manual customer acceptance.

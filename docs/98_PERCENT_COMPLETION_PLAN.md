@@ -216,3 +216,8 @@ The 98% score is still **not verified**: it must be calculated from the approved
 ### Privileged account-role audit follow-up — PR #2
 
 Added `PATCH /v1/admin/staff/:userId/roles`, transactional USER_ROLE_CHANGED audit, transactional staff/customer creation audit, role-grant allow-list, no self-role change and last-active-Super-Admin protection. Migration `0027_security_audit_role_changes.sql` and PostgreSQL negative tests are included. Full CI for this code batch is pending; no 98% completion claim is made.
+
+
+### Account lifecycle UX verification
+
+Password reset and invitation web flows plus staff invitation/revocation UI are implemented. UAT quality gate #475 passed 7/7 on commit e23ee1edd3b72d79be888fc2c854f0ffaad1442a. Live email provider validation and manual acceptance remain open; overall 98% is not yet established.

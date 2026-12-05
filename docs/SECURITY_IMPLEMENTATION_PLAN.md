@@ -92,3 +92,8 @@ Security implementation is on PR #2, branch `security/account-lifecycle-hardenin
 - Role replacement and USER_ROLE_CHANGED audit insertion occur in the same PostgreSQL transaction. Staff/customer creation audit events are also transactional.
 - Migration `0027_security_audit_role_changes.sql` extends the append-only security audit event type constraint. PostgreSQL integration tests cover role creation/change, audit evidence, attempted SUPERADMIN escalation and cross-tenant denial.
 - Latest full quality gate #468 passed 7/7 for the BRD/SRS matrix commit; role lifecycle changes are a subsequent code batch and require their own CI run.
+
+
+### Account lifecycle UX verification update
+
+The secure portal now includes Forgot password, token-based reset completion, invitation acceptance and staff invitation listing/revocation. Full UAT quality gate #475 passed 7/7 on commit e23ee1edd3b72d79be888fc2c854f0ffaad1442a. Staging provider delivery, secrets and sender verification remain open.

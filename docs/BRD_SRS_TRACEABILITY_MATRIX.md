@@ -82,3 +82,8 @@ A verified 98% score is **not established** by this matrix. These rows are requi
 ### Latest privileged-role follow-up (pending CI)
 
 Migration 0027 and API code add role-change audit events, tenant-scoped role replacement, restricted role grants, no self-role change and last-Super-Admin protection. Staff/customer account creation and role changes write the security audit row in the same transaction. PostgreSQL integration coverage was added; the next CI run is the acceptance gate.
+
+
+### Latest account lifecycle verification
+
+The reset/accept pages and staff invitation/revocation UI are implemented. UAT quality gate #475 passed 7/7 on commit e23ee1edd3b72d79be888fc2c854f0ffaad1442a. This verifies automated build and browser flows, not live Resend delivery, business UAT or overall 98% completion.

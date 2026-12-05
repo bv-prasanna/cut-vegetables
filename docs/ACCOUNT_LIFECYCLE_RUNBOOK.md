@@ -60,4 +60,4 @@ Role grants are allow-listed. ADMIN cannot grant ADMIN or SUPERADMIN; SUPERADMIN
 
 ## Remaining release work
 
-The API endpoints do not themselves provide the web pages linked in email. Implement and UAT \`/reset-password\` and \`/accept-invitation\` screens before release. Configure a verified sender, run real staging delivery tests, add scheduled cleanup for expired token rows, and complete independent security review. These API changes are on PR #2 and are not active on \`main\`.
+The `/reset-password` and `/accept-invitation` web pages and staff invitation/revocation UI are implemented on PR #2. Full CI and Chromium UAT passed in run #475. Configure a verified Resend sender, provision secrets, run real staging delivery tests, add scheduled cleanup for expired token rows, and complete independent security review. These changes remain on unmerged PR #2.

@@ -160,3 +160,8 @@ Limitations: MFA is opt-in unless `MFA_ENFORCE_ROLES` is configured. The code ha
 - The role-change transaction locks the target account and membership rows, prevents self-role changes, prevents removal of the last active Super Admin, replaces only memberships in the authenticated organisation, and writes USER_ROLE_CHANGED in the same database transaction.
 - Staff and customer account creation now write security audit events in the same transaction as account/membership creation.
 - Added migration `0027_security_audit_role_changes.sql` and PostgreSQL integration coverage for staff creation, role-change audit, escalation denial and tenant denial.
+
+
+### Account lifecycle UI verification update
+
+Password reset request/completion, invitation acceptance and staff invitation/revocation screens are implemented. The latest full UAT quality gate #475 passed 7/7 on commit e23ee1edd3b72d79be888fc2c854f0ffaad1442a, including Chromium flows. Live Resend sender verification and real email delivery remain unverified.
