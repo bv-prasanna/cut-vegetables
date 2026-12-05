@@ -52,3 +52,8 @@ See [SECURITY_REVIEW.md](./SECURITY_REVIEW.md), [SECURITY_IMPLEMENTATION_PLAN.md
 ## Pending security PR
 
 PR [#2](https://github.com/bv-prasanna/cut-vegetables/pull/2) adds trusted-proxy client IP throttling, dependency audit, secret scanning and static security analysis. It is not merged and does not change the main release gate. The dependency audit exposed vulnerable mobile toolchain packages; the branch has added direct dependency upgrades and mobile transitive overrides, which remain subject to a full clean CI run. Do not promote the PR or configure `TRUSTED_PROXY_IPS` in production until tests and the hosting proxy topology have been verified.
+
+
+## Session security and audit additions — pending PR validation
+
+PR #2 now also includes per-user session inventory, individual revocation, revoke-other-sessions, Super Admin organisation-wide revocation and an append-only security audit ledger. The new migrations are `0020_auth_session_inventory.sql` and `0021_security_audit_events.sql`. PostgreSQL integration tests assert session invalidation and audit immutability. Do not deploy before the latest complete CI run passes and PR #2 is reviewed/merged.
