@@ -24,6 +24,7 @@ function createMockPool(){
    if(sql.startsWith('SELECT id,password_hash,active FROM users'))
     return {rows:[{id:userId,password_hash:stored,active:true}],rowCount:1};
    if(sql.startsWith('SELECT enabled FROM user_mfa'))return {rows:[],rowCount:0};
+   if(sql.startsWith('SELECT role FROM memberships'))return {rows:[{role:'SUPERADMIN'}],rowCount:1};
    if(sql.startsWith('SELECT 1 FROM memberships'))
     return {rows:[{ok:true}],rowCount:1};
    if(sql.startsWith('INSERT INTO security_audit_events'))return {rows:[],rowCount:1};
@@ -88,6 +89,14 @@ describe('PostgreSQL JWT API contract',()=>{
   expect(logout.status).toBe(200);
   const after=await app.request('/v1/me',{headers:{Authorization:token}});
   expect(after.status).toBe(401);
+ });
+ it('requires authentication for all MFA management routes',async()=>{
+  const {pool}=createMockPool();
+  const app=createProductionApp(pool,()=>now,secret);
+  expect((await app.request('/v1/mfa/status')).status).toBe(401);
+  expect((await app.request('/v1/mfa/enrol',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:'correct-and-long-password'})})).status).toBe(401);
+  expect((await app.request('/v1/mfa/confirm',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:'123456'})})).status).toBe(401);
+  expect((await app.request('/v1/mfa/disable',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:'correct-and-long-password',code:'123456'})})).status).toBe(401);
  });
  it('denies unauthenticated access to superadmin endpoints',async()=>{
   const {pool}=createMockPool();
