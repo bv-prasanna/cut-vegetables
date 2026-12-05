@@ -153,3 +153,15 @@ The security hardening branch resolves the socket peer address first. It only co
 - If the hosting platform uses dynamic proxy addresses, do not guess an allow-list. Confirm its documented forwarding contract and use a network-level trusted-proxy configuration before relying on IP-based throttling.
 - Client-IP login attempts are counted in the existing PostgreSQL auth-attempt table, with a target of 20 attempts per minute per resolved IP. Existing email/organisation lockout remains active independently.
 - Verify this behaviour in the actual deployed Node adapter; local in-memory `app.request` tests do not supply a real TCP socket peer.
+
+
+## Session inventory and revocation endpoints (security PR; pending merge)
+
+- `GET /v1/sessions`: lists up to 50 sessions belonging to the authenticated user and organisation; does not expose token hashes or bearer tokens.
+- `DELETE /v1/sessions/:sessionId`: revokes only a session owned by the authenticated user in the active organisation.
+- `POST /v1/sessions/revoke-others`: revokes all other active sessions for the authenticated user in the active organisation, retaining the current session.
+- `POST /v1/admin/sessions/revoke-all`: Super Admin only; revokes all active sessions in the current organisation.
+- Every session continues to be validated against the database on each protected request; revoked sessions fail closed.
+- Session IDs are separate from bearer tokens and token digests are never returned by the inventory endpoint.
+
+Security audit records are written for login outcomes and session creation/revocation. The audit table rejects UPDATE and DELETE through a database trigger. Deploy the migrations before deploying application code.
