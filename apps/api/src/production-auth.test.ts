@@ -23,11 +23,12 @@ function createMockPool(){
     return {rows:[],rowCount:1};
    if(sql.startsWith('SELECT id,password_hash,active FROM users'))
     return {rows:[{id:userId,password_hash:stored,active:true}],rowCount:1};
+   if(sql.startsWith('SELECT enabled FROM user_mfa'))return {rows:[],rowCount:0};
    if(sql.startsWith('SELECT 1 FROM memberships'))
     return {rows:[{ok:true}],rowCount:1};
    if(sql.startsWith('INSERT INTO security_audit_events'))return {rows:[],rowCount:1};
    if(sql.startsWith('INSERT INTO auth_sessions')) {
-    sessionHash=args[2];
+    sessionHash=args[3];
     return {rows:[],rowCount:1};
    }
    if(sql.startsWith('SELECT s.user_id,s.organization_id,m.role FROM auth_sessions')){
@@ -73,7 +74,7 @@ describe('PostgreSQL JWT API contract',()=>{
   const {pool,password}=createMockPool();
   const app=createProductionApp(pool,()=>now,secret);
   const login=await app.request('/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'admin@example.com',password,organizationId})});
-  expect(login.status).toBe(200);
+  expect(login.status,log.join('\n')).toBe(200);
   const data=await login.json() as {accessToken:string;tokenType:string;expiresInSeconds:number};
   expect(data.accessToken.split('.')).toHaveLength(3);
   expect(data.expiresInSeconds).toBe(900);
